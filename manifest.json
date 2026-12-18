@@ -1,0 +1,9 @@
+{
+  "display_name": "嘎嘎字体 · PuppyType",
+  "loading_order": 100,
+  "requires": [],
+  "optional": [],
+  "js": "index.js",
+  "version": "1.0.0",
+  "auto_update": false
+}
