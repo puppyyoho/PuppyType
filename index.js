@@ -1,16 +1,21 @@
+import {keywordEngine,fineDecor} from './details.js';
+import {gallery} from './gallery.js';
+import {panel} from './panel.js';
+
 (function entryPoint(){
   'use strict';
   let host,doc,typography,fonts,shadow,dialog,menuEntry,menuStyle,settingsEntry,disposed=false;
   const singleton='__gagaFontLibraryV1';
     function spacingMode(style){
-      if(['frame','corners','diagonal'].includes(style))return 'frame';
+      if(['frame','corners','diagonal','tape','folio'].includes(style))return 'frame';
       if(style==='none')return 'none';
       if(style==='margin')return 'side';
       if(style==='rails')return 'rails';
-      if(['marker','wash'].includes(style))return 'wash';
+      if(['marker','wash','aqua','bleed'].includes(style))return 'wash';
       return 'line';
     }
-    function createFontLibrary(win) {
+    function createFontLibrary(win,engine) {
+    const typography=engine;
     const page = win.document;
     const storeKey = 'gaga-font-library-v1';
     const cache = new Map();
@@ -228,7 +233,7 @@
       }
       return missing;
     }
-    let warmId='zeoseven-309', warmTimer, warmController, caching=Promise.resolve();
+    let warmId='', warmTimer, warmController, caching=Promise.resolve();
     try { warmId=win.localStorage.getItem(storeKey+'-warm') ?? warmId; } catch (_) {}
     function stopWarm() {
       win.clearTimeout(warmTimer);
@@ -287,13 +292,14 @@
     }
 
     const decorKey=storeKey+'-quote-v1';
+    const styles=['none','solid','dashed','dotted','wavy','double','dashlong','morse','stitch','fade','marker','wash','rails','margin','frame','diagonal','corners','aqua','sketch','pencil','tape','spark','lace','weave','bleed','folio'];
     const initialDecor={enabled:false,style:'dashed',line:'#748c80',thickness:1,alpha:32,fill:'#849e90',tint:0,gap:0,padY:0,padX:0};
     const decor={...initialDecor};
     try{
       const own=win.localStorage.getItem(decorKey);
       const d=own ? JSON.parse(own) : (JSON.parse(win.localStorage.getItem(storeKey+'-regions-v1')||'{}').decor||{});
       decor.enabled=d.enabled===true;
-      if(["none","solid","dashed","dotted","wavy","double","dashlong","morse","stitch","fade","marker","wash","rails","margin","frame","diagonal","corners"].includes(d.style))decor.style=d.style;
+      if(styles.includes(d.style))decor.style=d.style;
       for(const key of ['line','fill'])if(/^#[0-9a-f]{6}$/i.test(d[key]))decor[key]=d[key];
       for(const [key,min,max] of [['thickness',0.5,4],['alpha',0,100],['tint',0,100],['gap',0,8],['padY',0,10],['padX',0,12]])if(Number.isFinite(d[key]))decor[key]=Math.min(max,Math.max(min,d[key]));
     } catch(_){}
@@ -302,7 +308,7 @@
       catch(_){status='本次装饰已生效，浏览器未能保存';render();}
     }
     let frame=0;
-    function displayDecor(){typography.setDecor({...decor});}
+    function displayDecor(){typography.setDecor({...decor,enabled:decor.enabled&&!simple()});}
     function attachDecor(){
       for(const key of Object.keys(decor)){
         const el=field('decor-'+key);
@@ -385,7 +391,7 @@
       }catch(e){if(epoch===quoteEpoch)quoteStatus=failure(e);}
       finally{
         releaseQuote(a);
-        if(epoch===quoteEpoch){quoteRequest=null;nextQuote=quoteId;render();}
+        if(epoch===quoteEpoch){quoteRequest=null;nextQuote=quoteId;render();remember();}
       }
     }
     function attachQuote(){
@@ -479,7 +485,7 @@
           const quote=tone(bg,photo.accent,.84,4.5);
           const italic=tone(bg,photo.other,.65,4.5);
           const bold=tone(bg,photo.accent,.46,6.2);
-          return {inks:{ui:hex(tone(uiBg,photo.accent,.32,4.5)),body:hex(main),quote:hex(quote),italic:hex(italic),bold:hex(bold)},from:hex(quote),to:hex(italic),bg:hex(bg),uiBg:hex(uiBg)};
+          return {original:hex(fg),inks:{ui:hex(tone(uiBg,photo.accent,.32,4.5)),body:hex(main),quote:hex(quote),italic:hex(italic),bold:hex(bold)},from:hex(quote),to:hex(italic),bg:hex(bg),uiBg:hex(uiBg)};
         }
         const body=readable(fg,bg,4.5);
         const pick=(selector,names,base,contrast)=>{
@@ -494,7 +500,7 @@
         let end=italic;
         if(quote.slice(0,3).reduce((n,x,i)=>n+Math.abs(x-end[i]),0)<55)
           end=readable(mixRgb(quote,quote[0]>quote[2]?[70,144,167]:[176,100,131],.65),bg,4.5);
-        return {inks:{ui:hex(readable(uiSeed,uiBg,4.5)),body:hex(body),quote:hex(quote),italic:hex(italic),bold:hex(bold)},from:hex(quote),to:hex(end),bg:hex(bg),uiBg:hex(uiBg)};
+        return {original:hex(fg),inks:{ui:hex(readable(uiSeed,uiBg,4.5)),body:hex(body),quote:hex(quote),italic:hex(italic),bold:hex(bold)},from:hex(quote),to:hex(end),bg:hex(bg),uiBg:hex(uiBg)};
       });
     }
 
@@ -544,12 +550,12 @@
     function publish(next,note){
       wallNote=note;
       if(JSON.stringify(next)!==JSON.stringify(palette)){
-        palette=next;applyInks();applyReading();redrawGradient?.();
+        palette=next;applyInks();applyReading();paintStudio();redrawGradient?.();
       }
       redrawInk?.();
     }
     function refreshPalette(force=false){
-      if(!autoOn && !(reading.gradient&&reading.page))return;
+      if(!needsPalette()||closed)return;
       if(source==='page'){
         ++wallVersion;wallURL='';wallSample=null;
         publish(readPage(),'按当前页面配色。自定义字色优先。');return;
@@ -591,7 +597,7 @@
       page.removeEventListener('load',styleLoaded,true);media.removeEventListener('change',schedulePalette);
     }
     function syncWatch(){
-      if(!autoOn && !(reading.gradient&&reading.page)){stopPalette();return;}
+      if(!needsPalette()){stopPalette();return;}
       if(watcher)return;
       const own=record=>{const n=record.target.nodeType===1?record.target:record.target.parentElement;
         if(n?.closest?.('style[data-gaga-type]'))return true;
@@ -615,7 +621,11 @@
     function applyInks(){
       const enabled=autoOn && palette?{...palette.inks}:{};
       for(const [key,obj] of Object.entries(inks))if(obj.enabled)enabled[key]=obj.value;
-      typography.setInks(enabled,autoOn?palette:null);
+      if(palette && (plus.guard||plus.reading&&plus.soft)){
+        if(!enabled.body)enabled.body=palette.original||palette.inks.body;
+        for(const k of Object.keys(enabled))enabled[k]=protectColor(enabled[k],inks[k]?.enabled,k==='ui');
+      }
+      typography.setInks(enabled,needsPalette()?palette:null);
       previewSurface();
     }
     function saveInks(){
@@ -632,9 +642,9 @@
       }
       redrawInk=()=>{
         for(const k of Object.keys(inks))draw(k);
-        field('auto-on').checked=autoOn;field('auto-now').disabled=!autoOn&&!(reading.gradient&&reading.page);
+        field('auto-on').checked=autoOn;field('auto-now').disabled=!needsPalette();
         field('auto-source').value=source;
-        field('auto-note').textContent=autoOn||reading.gradient&&reading.page?wallNote:'开启自动配色后生效。自定义字色优先。';
+        field('auto-note').textContent=needsPalette()?wallNote:'开启自动配色后生效。自定义字色优先。';
       };
       field('auto-on').addEventListener('change',()=>{
         autoOn=field('auto-on').checked;
@@ -670,7 +680,8 @@
 
 
     const readingKey=storeKey+'-reading-v1';
-    const reading={bodySizeOn:false,bodySize:18,uiSizeOn:false,uiSize:15,page:false,gradient:false,from:'#186A65',to:'#4265AD',angle:90,lineOn:false,line:1.8,paraOn:false,para:0.65};
+    const initialReading={bodySizeOn:false,bodySize:18,uiSizeOn:false,uiSize:15,page:false,gradient:false,from:'#186A65',to:'#4265AD',angle:90,lineOn:false,line:1.8,paraOn:false,para:0.65};
+    const reading={...initialReading};
     try{
       const saved=JSON.parse(win.localStorage.getItem(readingKey)||'{}');
       for(const k of ['page','gradient','lineOn','paraOn','bodySizeOn','uiSizeOn'])reading[k]=saved?.[k]===true;
@@ -678,7 +689,13 @@
       for(const [k,min,max] of [['angle',0,360],['line',1.2,3],['para',0,2.5],['bodySize',12,36],['uiSize',12,24]])if(Number.isFinite(saved?.[k]))reading[k]=Math.max(min,Math.min(max,saved[k]));
     }catch(_){}
     let readingFrame=0;
-    function applyReading(){previewSurface();typography.setReading(reading.page&&palette?{...reading,from:palette.from,to:palette.to}:{...reading});}
+    function applyReading(){
+      previewSurface();
+      const r=reading.page&&palette?{...reading,from:palette.from,to:palette.to}:{...reading};
+      for(const k of ['from','to'])r[k]=protectColor(r[k],!reading.page);
+      if(plus.reading)Object.assign(r,{bodySizeOn:true,bodySize:plus.size,lineOn:true,line:plus.line,paraOn:true,para:plus.para,gradient:r.gradient&&!simple()});
+      typography.setReading(r);
+    }
     function attachReading(){
       const presets=[
         ['青瓷海蓝','#186A65','#4265AD'],['玫瑰暮紫','#AE4264','#7553AB'],
@@ -1009,7 +1026,7 @@
     }
     function persist(){
       try{
-        win.localStorage.setItem(studioKey,JSON.stringify({extras,stars:[...stars],presets,bindings:[...bindings],clock,baseline}));
+        win.localStorage.setItem(studioKey,JSON.stringify({extras,plus,recent,groups:[...groups],stars:[...stars],presets,bindings:[...bindings],clock,baseline}));
         return true;
       }catch(_){note('本机存储空间不足，本次设置未保存。');return false;}
     }
@@ -1032,10 +1049,272 @@
       }
       return hits.join(',');
     }
+
+    const pt=id=>ui?.getElementById('pt-'+id);
+    const initialPlus={reading:false,size:19,line:2,para:.8,inset:12,soft:true,dim:true,simple:true,
+      guard:false,level:4.5,manual:false,keywords:false,rules:[]};
+    const makeRule=()=>({words:'',enabled:true,scope:'all',font:'',size:100,weight:'',mode:'solid',from:'#985264',to:'#6a658f',fill:'#edb7c7',line:'#b57582',tint:false,style:'none'});
+    function sanitizePlus(raw={}){
+      const v=clone(initialPlus);
+      for(const key of Object.keys(v))if(typeof v[key]==='boolean' && typeof raw?.[key]==='boolean')v[key]=raw[key];
+      for(const [k,a,b] of [['size',12,36],['line',1.2,3],['para',0,2.5],['inset',0,64]])if(Number.isFinite(raw?.[k]))v[k]=clamp(raw[k],a,b);
+      if([3,4.5,7].includes(raw?.level))v.level=raw.level;
+      for(const x of (Array.isArray(raw?.rules)?raw.rules:[]).slice(0,50)){
+        if(typeof x?.words!=='string')continue;
+        const r=makeRule();
+        r.words=x.words.slice(0,600);r.enabled=x.enabled!==false;r.tint=x.tint===true;
+        r.font=byId(x.font)?x.font:'';
+        if(Number.isFinite(x.size))r.size=clamp(x.size,60,200);
+        for(const k of ['from','to','fill','line'])if(isHex(x[k]))r[k]=x[k];
+        for(const [k,values] of Object.entries({weight:weights.map(pair=>pair[0]),scope:['all','user','char'],mode:['keep','solid','gradient'],style:styles})){
+          if(values.includes(x[k]))r[k]=x[k];
+        }
+        v.rules.push(r);
+      }
+      return v;
+    }
+    let plus=sanitizePlus(memory.plus),panelUI,library,infoTimer,optionsFrame,restoring=false;
+    const groups=new Map(Array.isArray(memory.groups)?memory.groups:[]);
+    let recent=(memory.recent||[]).filter(byId);
+    const wordFonts=new Set();
+    const words=keywordEngine(page,()=>win.SillyTavern?.getContext?.(),id=>{
+      if(!byId(id)||wordFonts.has(id))return;
+      wordFonts.add(id);void loadExtra('word-'+id,id);
+    });
+    const simple=()=>plus.reading&&plus.simple;
+    function syncWords(){
+      const list=plus.keywords&&!simple()?plus.rules:[];
+      for(const id of wordFonts)if(!list.some(r=>r.enabled&&r.font===id)){
+        discard('word-'+id);wordFonts.delete(id);
+      }
+      if(list.some(r=>r.enabled&&r.words.trim()))words.update(list);else words.stop();
+    }
+    const needsPalette=()=>autoOn||(reading.gradient&&reading.page)||plus.guard||(plus.reading&&plus.soft);
+    function protectColor(value,manual=false,uiColor=false){
+      if(!palette||!value)return value;
+      const soft=plus.reading&&plus.soft&&!uiColor;
+      const guard=plus.guard&&(!manual||plus.manual);
+      if(!soft&&!guard)return value;
+      const bg=parseColor(uiColor?palette.uiBg:palette.bg),rgb=parseColor(value);
+      if(!bg||!rgb)return value;
+      const seed=soft?mixRgb(rgb,bg,.11):rgb;
+      return hex(readable(seed,bg,guard?plus.level:4.5));
+    }
+    function protectedExtras(){
+      const x={...extras};
+      if(plus.reading)x.inset=plus.inset;
+      if(simple())Object.assign(x,{bodyGrad:false,italicGrad:false,boldGrad:false,stroke:false,shade:false,emphasis:'none'});
+      if(plus.guard||plus.reading)for(const k of ['userInk','charInk','userQInk','charQInk','bodyFrom','bodyTo','italicFrom','italicTo','boldFrom','boldTo'])x[k]=protectColor(x[k],true);
+      return x;
+    }
+    function runtime(){
+      const rules=plus.keywords&&!simple()?plus.rules.map(r=>({...r,alias:extraFonts.get('word-'+r.font)?.ready?extraFonts.get('word-'+r.font).name:'',from:protectColor(r.from,true),to:protectColor(r.to,true)})):[];
+      return {dim:plus.reading&&plus.dim,rules};
+    }
+    function tell(text){
+      if(!ui)return;
+      pt('feedback').textContent=text;
+      win.clearTimeout(infoTimer);infoTimer=win.setTimeout(()=>{if(ui)pt('feedback').textContent='';},3800);
+    }
+    function effectUpdate(){
+      if(closed)return;
+      syncWatch();applyInks();applyReading();displayDecor();syncWords();paintStudio();
+      redrawInk?.();panelUI?.draw();
+    }
+    function setPlus(key,value,save){
+      plus[key]=value;
+      if(save){persist();effectUpdate();remember();}
+      else if(!optionsFrame)optionsFrame=win.requestAnimationFrame(()=>{optionsFrame=0;effectUpdate();});
+    }
+    const past=[],future=[],prevKey=storeKey+'-previous';
+    let current,previous,travel=false;
+    try{previous=JSON.parse(win.localStorage.getItem(prevKey));}catch{}
+    function historyState(){
+      if(!panelUI||!ui)return;
+      pt('undo').disabled=travel||!past.length;pt('redo').disabled=travel||!future.length;
+      pt('previous').disabled=travel||!previous;
+    }
+    function savePrevious(p){
+      previous=p;
+      try{win.localStorage.setItem(prevKey,JSON.stringify(previous));}catch{}
+    }
+    function remember(){
+      if(!panelUI||closed||travel||restoring||loading||quoteRequest)return;
+      const next=snapshot();
+      if(!current){current=next;return;}
+      if(JSON.stringify(current)===JSON.stringify(next))return;
+      past.push(current);if(past.length>30)past.shift();
+      savePrevious(current);current=next;future.length=0;historyState();
+    }
+    async function history(action){
+      if(loading||quoteRequest||travel||restoring)return tell('请等待当前操作完成');
+      const target=action==='undo'?past.pop():action==='redo'?future.pop():previous;
+      if(!target)return;
+      travel=true;historyState();
+      const before=snapshot();
+      if(action==='undo')future.push(before);
+      else{past.push(before);if(action==='previous')future.length=0;}
+      savePrevious(before);
+      try{await applySnapshot(target,'历史搭配');current=snapshot();tell('已恢复搭配');}
+      finally{travel=false;historyState();}
+    }
+    async function reset(key){
+      const p=snapshot(),x=p.extras;
+      const keys={type:['tracking','indent','inset','strict'],appearance:['panel'],mix:Object.keys(ranges),
+        roles:Object.keys(x).filter(k=>/^(user|char)/.test(k)),
+        effects:Object.keys(x).filter(k=>/^(shade|blur|offset|stroke|emphasis|markColor|markAlpha|body|italic|bold)/.test(k))};
+      for(const k of keys[key]||[])x[k]=defaults[k];
+      if(key==='font'){p.active='';p.weight='';}
+      if(key==='type')for(const k of ['line','para','uiSize','bodySize']){p.reading[k+'On']=false;p.reading[k]=initialReading[k];}
+      if(key==='quotes'){
+        p.quoteId='';p.quoteSize=100;p.decor={...initialDecor};x.marks='default';
+        for(const k of ['from','to','gradient','page','angle'])p.reading[k]=initialReading[k];
+      }
+      if(key==='color'){
+        p.autoOn=false;p.source='page';
+        for(const k of Object.keys(inkDefaults))p.inks[k]={enabled:false,value:inkDefaults[k]};
+      }
+      const fields={color:['guard','level','manual'],words:['keywords','rules'],focus:['reading','size','line','para','inset','soft','dim','simple']};
+      for(const k of fields[key]||[])p.plus[k]=clone(initialPlus[k]);
+      await applySnapshot(p,'本项默认值');remember();tell('本项已重置，可撤销');
+    }
+    function trackRecent(id){
+      if(!id||!ui)return;
+      recent=[id,...recent.filter(n=>n!==id)].slice(0,20);persist();
+    }
+    function forget(ids){
+      for(const id of ids){
+        stars.delete(id);
+        for(const k of Object.keys(ranges))if(extras[k]===id)extras[k]='';
+        for(const r of plus.rules)if(r.font===id)r.font='';
+        for(const [key,a] of extraFonts)if(a.id===id)discard(key);
+      }
+      recent=recent.filter(byId);
+      for(const [name,list] of groups)groups.set(name,list.filter(byId));
+      syncWords();persist();paintStudio();panelUI?.rules();
+    }
+    async function removeFonts(ids){
+      if(loading||batchJob||restoring)throw Error('请等待导入或切换完成');
+      const del=state.entries.filter(e=>ids.includes(e.id));
+      commit(state.entries.filter(e=>!ids.includes(e.id)),ids.includes(state.active)?'':state.active);
+      forget(ids);
+      if(ids.includes(activeId)){release();paint();choice='';}
+      if(ids.includes(quoteId)||ids.includes(nextQuote))await chooseQuote('');
+      render();
+      for(const item of del)if(item.kind==='file')await fileStore('delete',item.id);
+    }
+    function extraPanel(){
+      const entries=()=>[...builtins,...state.entries];
+      panelUI=panel(ui,{enabled:true,toggle:togglePlugin,reset,history,tell,makeRule,set:setPlus,options:()=>plus,entries,hideGallery:()=>library?.close()});
+      library=gallery(ui,{
+        entries,stars,groups:()=>groups,recent:()=>recent,persist,active:()=>activeId,status:()=>status,visible:()=>dialog.open,
+        star(ids,on){for(const id of ids)on?stars.add(id):stars.delete(id);persist();shownPicker=null;render();},
+        remove:removeFonts,use:async id=>{if(restoring||batchJob)return;await select(id);remember();},
+        free:key=>discard(key),
+        async preview(key,id,el){
+          await loadExtra(key,id);
+          const a=extraFonts.get(key);
+          if(el.isConnected&&a?.id===id&&a.ready)el.style.setProperty('font-family','"'+a.name+'",system-ui','important');
+        }
+      });
+      current=snapshot();historyState();attachBackup();
+      const changed=()=>queueMicrotask(remember);
+      ui.addEventListener('change',e=>{
+        if(e.target.closest('#pt-gallery,#pt-backup,#gaga-font-import'))return;
+        changed();
+      });
+      ui.addEventListener('click',e=>{
+        if(e.target.closest('#gaga-font-quote-reset-size,#gaga-font-ink-reset,#gaga-font-read-bodySize-reset,#gaga-font-read-uiSize-reset'))changed();
+      });
+      dialog.addEventListener('close',()=>library.close());
+    }
+
+
+    const backupJob=new AbortController();
+    function backupData(){
+      return clone({format:'PuppyType/1',entries:state.entries,current:snapshot(),stars:[...stars],recent,groups:[...groups],presets,bindings:[...bindings],clock,warm:warmId,baseline});
+    }
+    function install(data){
+      const {entries}=data;
+      // Validate all references against the incoming library before writing anything.
+      const oldState=state;
+      let next,clean;
+      state={...state,entries};
+      try{
+        next=sanitize(data.current);
+        clean={extras:next.extras,plus:next.plus,stars:data.stars,groups:data.groups,recent:data.recent,
+          presets:data.presets.map(p=>({...p,data:sanitize(p.data)})),bindings:data.bindings,clock:data.clock,
+          baseline:data.baseline?sanitize(data.baseline):null};
+      }finally{state=oldState;}
+      const values=new Map([
+        [storeKey,JSON.stringify({entries,active:next.active,weight:next.weight})],
+        [studioKey,JSON.stringify(clean)],[quoteKey,JSON.stringify({id:next.quoteId,size:next.quoteSize})],
+        [autoKey,String(next.autoOn)],[sourceKey,next.source],[inkKey,JSON.stringify(next.inks)],
+        [readingKey,JSON.stringify(next.reading)],[decorKey,JSON.stringify(next.decor)],[storeKey+'-warm',data.warm||''],[prevKey,'null']
+      ]);
+      const before=new Map([...values.keys()].map(k=>[k,win.localStorage.getItem(k)]));
+      try{for(const [k,v] of values)win.localStorage.setItem(k,v);}
+      catch(e){
+        for(const k of before.keys())win.localStorage.removeItem(k);
+        for(const [k,v] of before)if(v!=null)win.localStorage.setItem(k,v);
+        throw e;
+      }
+    }
+    function attachBackup(){
+      const signal=backupJob.signal,point=['puppy-restore','last'];
+      const progress=v=>{if(ui)pt('backup-msg').textContent=v;};
+      async function task(kind,source){
+        if(loading||batchJob||restoring||quoteRequest)return tell('请等待字体加载完成');
+        const replace=kind==='rollback'||pt('mode').value==='replace';
+        if(kind==='restore'&&!win.confirm(replace?'将备份当前数据并覆盖个人设置，继续吗？':'合并此备份的字体、收藏和预设？'))return;
+        if(kind==='rollback'&&!win.confirm('恢复覆盖前的数据并替换当前设置？'))return;
+        const old=backupData();
+        restoring=true;
+        const area=ui.querySelector('.sheet');area.inert=true;
+        progress('正在准备…');
+        let next,installed=false;
+        try{
+          const svc=await import('./backup.js');
+          if(kind==='zip'||kind==='json'){
+            const blob=await svc.archive(old,fileStore,kind==='zip',progress);
+            if(signal.aborted)return;
+            const a=page.createElement('a');a.href=win.URL.createObjectURL(blob);
+            a.download='PuppyType-'+new Date().toISOString().slice(0,10)+'.'+kind;
+            a.click();win.setTimeout(()=>win.URL.revokeObjectURL(a.href),30000);
+            progress('已生成备份，请保存下载的文件。');return;
+          }
+          const input=kind==='rollback'?await fileStore('get',point):source;
+          if(!input)throw Error('还没有可恢复的还原点。');
+          next=await svc.prepare(input,old,replace,fileStore,progress,signal);
+          signal.throwIfAborted();
+          if(next.missing.length&&!win.confirm('缺少 '+next.missing.length+' 款本机字体，将跳过相应字体并回退。仍要继续吗？'))throw Error('已取消恢复');
+          if(replace){
+            const copy=await svc.archive(old,fileStore,true,progress);
+            signal.throwIfAborted();
+            await fileStore('put',point,copy);
+          }
+          signal.throwIfAborted();
+          install(next);installed=true;
+          const keep=new Set(next.entries.map(e=>e.id));
+          for(const e of old.entries)if(e.kind==='file'&&!keep.has(e.id))await fileStore('delete',e.id).catch(()=>{});
+          if(!signal.aborted)restart(true,'已恢复备份'+(next.missing.length?'，跳过 '+next.missing.length+' 款本机字体':''));
+        }catch(e){
+          if(!installed)for(const id of next?.staged||[])await fileStore('delete',id).catch(()=>{});
+          progress('未完成 · '+e.message);
+        }finally{restoring=false;area.inert=false;}
+      }
+      for(const k of ['json','zip','rollback'])pt(k).onclick=()=>task(k);
+      pt('restore').onclick=()=>pt('file').click();
+      pt('file').onchange=e=>{
+        const f=e.target.files[0];e.target.value='';
+        if(f)void task('restore',f);
+      };
+    }
+
     const extraFonts=new Map();
     let serial=0;
     function previewSurface(){
-      if(!ui)return;
+      if(!ui||!dialog?.open)return;
       const sheet=ui.querySelector('.sheet');
       const colors=[];
       if(extras.bodyGrad)colors.push(extras.bodyFrom,extras.bodyTo);
@@ -1054,14 +1333,14 @@
       previewSurface();
       const faces=[],mix=[],demo={};
       for(const [key,a] of extraFonts){
-        if(!a.ready)continue;
+        if(!a.ready||key.startsWith('tile'))continue;
         faces.push(...a.faces);
-        if(ranges[key])mix.push(a.name);else demo[key]=a.name;
+        if(ranges[key])mix.push(a.name);else if(!key.startsWith('word-'))demo[key]=a.name;
       }
       const custom=mix.length||demo.a||demo.b||demo.c||extras.tracking||extras.inset||extras.indent||extras.strict||
         extras.shade||extras.stroke||extras.marks!=='default'||extras.emphasis!=='none'||
         extras.bodyGrad||extras.italicGrad||extras.boldGrad||extras.userOn||extras.userQOn||extras.charOn||extras.charQOn;
-      typography.setStudio(custom?{...extras}:null,mix,demo,faces);
+      typography.setStudio(custom||plus.reading?protectedExtras():null,mix,demo,faces,runtime());
     }
     function discard(key){
       const asset=extraFonts.get(key);
@@ -1071,13 +1350,14 @@
     }
     async function loadExtra(key,id){
       if(extraFonts.get(key)?.id===id)return;
+      const tile=key.startsWith('tile');
       const extraFacesChanged=extraFonts.has(key);
       discard(key);
       const entry=byId(id);
       if(!entry){if(id||extraFacesChanged)paintStudio();return;}
       const asset={id,job:new win.AbortController(),name:'GagaAux'+(++serial),faces:[],urls:[]};
       extraFonts.set(key,asset);
-      paintStudio();
+      if(!tile)paintStudio();
       const signal=asset.job.signal;
       try{
         let specs,stored;
@@ -1091,6 +1371,16 @@
           if(!specs)throw Error('找不到该字体');
         }
         if(signal.aborted)return;
+        if(tile){
+          const sample=pt('sample')?.value||'山月照归人 Aa 123';
+          const points=Array.from(sample,c=>c.codePointAt(0));
+          specs=specs.filter(s=>!s.desc.unicodeRange||s.desc.unicodeRange.split(',').some(range=>{
+            const m=/U\+([\da-f?]+)(?:-([\da-f]+))?/i.exec(range);
+            if(!m)return true;
+            const lo=parseInt(m[1].replaceAll('?','0'),16),hi=parseInt(m[2]||m[1].replaceAll('?','F'),16);
+            return points.some(p=>p>=lo&&p<=hi);
+          }));
+        }
         if(ranges[key]){
           specs=specs.map(s=>({...s,desc:{...s.desc,unicodeRange:restrictRange(s.desc.unicodeRange,key)}})).filter(s=>s.desc.unicodeRange);
           if(!specs.length)throw Error(key==='ko'?'此字体不含韩文字形，请换一款支持韩语的字体。':'该字体未声明对应的文字范围');
@@ -1104,12 +1394,12 @@
         if(entry.kind==='file')await asset.faces[0].load();
         if(signal.aborted)return;
         for(const face of asset.faces)page.fonts.add(face);
-        if(entry.kind!=='file')asset.repair=makeRepair(entry,specs,asset.faces,asset.name,paintStudio);
+        if(!tile&&entry.kind!=='file')asset.repair=makeRepair(entry,specs,asset.faces,asset.name,paintStudio);
         asset.ready=true;
-        paintStudio();
+        if(!tile)paintStudio();
       }catch(error){
         if(signal.aborted)return;
-        discard(key);paintStudio();
+        discard(key);if(tile)return;paintStudio();
         const msg=entry.name+' · '+failure(error);
         if(ui)gx(ranges[key]?'mixNote':'compareNote').textContent=msg;
         note(msg);
@@ -1144,11 +1434,11 @@
       themeWatch.observe(page.head,{childList:true,subtree:true,characterData:true});
     }
     function snapshot(){
-      return clone({active:state.active,weight:state.weight,quoteId,quoteSize,decor,inks,autoOn,source,reading,extras});
+      return clone({active:state.active,weight:state.weight,quoteId,quoteSize,decor,inks,autoOn,source,reading,extras,plus});
     }
     const readingLimits={bodySize:[12,36],uiSize:[12,24],angle:[0,360],line:[1.2,3],para:[0,2.5]};
     const decorLimits={thickness:[.5,4],alpha:[0,100],tint:[0,100],gap:[0,8],padY:[0,10],padX:[0,12]};
-    const styles=['none','solid','dashed','dotted','wavy','double','dashlong','morse','stitch','fade','marker','wash','rails','margin','frame','diagonal','corners'];
+
     function sanitize(raw){
       if(!raw?.reading||!raw.decor||!raw.inks||!raw.extras)throw Error('预设数据不完整');
       const p=snapshot();
@@ -1165,7 +1455,7 @@
         const v=raw.inks[key];
         p.inks[key]={enabled:v?.enabled===true&&isHex(v.value),value:isHex(v?.value)?v.value:inkDefaults[key]};
       }
-      p.extras=cleanOptions(raw.extras);
+      p.extras=cleanOptions(raw.extras);p.plus=sanitizePlus(raw.plus);
       p.active=byId(raw.active)?raw.active:'';
       p.quoteId=byId(raw.quoteId)?raw.quoteId:'';
       p.weight=weights.some(([id])=>id===raw.weight)?raw.weight:'';
@@ -1191,18 +1481,19 @@
       try{
         const p=sanitize(raw);
         Object.assign(reading,p.reading);Object.assign(decor,p.decor);Object.assign(inks,p.inks);
-        extras=p.extras;autoOn=p.autoOn;source=p.source;quoteSize=p.quoteSize;
+        extras=p.extras;plus=p.plus;autoOn=p.autoOn;source=p.source;quoteSize=p.quoteSize;
         commit(state.entries,state.active,p.weight);
         win.localStorage.setItem(readingKey,JSON.stringify(reading));
         win.localStorage.setItem(autoKey,String(autoOn));win.localStorage.setItem(sourceKey,source);
         saveDecor();saveInks();persist();
         typography.setWeight(state.weight);typography.setQuoteSize(quoteSize);
-        displayDecor();applyReading();applyInks();syncWatch();refreshPalette();syncMix();paintStudio();restoreFields();
+        displayDecor();applyReading();applyInks();syncWatch();refreshPalette();syncMix();syncWords();paintStudio();restoreFields();panelUI?.draw();panelUI?.rules();
         const jobs=[];
         if(choice!==p.active||activeId!==p.active||loading)jobs.push(select(p.active));
         if(quoteId!==p.quoteId||quoteRequest)jobs.push(chooseQuote(p.quoteId));else saveQuote();
         await Promise.all(jobs);
         if(rev!==applying||closed)return;
+        remember();
         const message=activeId!==p.active||quoteId!==p.quoteId?'部分字体加载失败，请检查字体来源。':'已应用「'+name+'」';
         note(message);if(ui)gx('presetNote').textContent=message;
       }catch(e){note(failure(e));}
@@ -1262,7 +1553,7 @@
     function checkRole(){
       if(closed)return;
       win.clearTimeout(roleTimer);
-      roleTimer=win.setTimeout(()=>{connectChat();evaluate();},180);
+      roleTimer=win.setTimeout(()=>{connectChat();evaluate();syncWords();},180);
     }
     function connectChat(){
       if(detachChat)return;
@@ -1299,7 +1590,7 @@
     }
     function shareCode(){
       const data=snapshot(),refs={};
-      for(const id of [data.active,data.quoteId,...Object.keys(ranges).map(key=>data.extras[key])]){
+      for(const id of [data.active,data.quoteId,...Object.keys(ranges).map(key=>data.extras[key]),...data.plus.rules.map(r=>r.font)]){
         const e=byId(id);
         if(e&&e.kind!=='builtin')refs[id]={family:e.family,name:e.name};
       }
@@ -1325,6 +1616,7 @@
       const data=obj.data;
       data.active=resolve(data.active);data.quoteId=resolve(data.quoteId);
       for(const key of Object.keys(ranges))data.extras[key]=resolve(data.extras[key]);
+      if(Array.isArray(data.plus?.rules))for(const r of data.plus.rules)r.font=resolve(r.font);
       return {data:sanitize(data),missing:[...missing]};
     }
     function drawExtras(){
@@ -1453,11 +1745,13 @@
       dialog.addEventListener('close',()=>{themeWatch?.disconnect();closeTrials();});
     }
     function studioOpen(){
-      watchTheme();connectChat();evaluate();
+      typography.attach(shadow);watchTheme();connectChat();evaluate();previewSurface();
+      if(pt("gallery").open)library?.refresh();
+      if(current && !travel)remember();
       if(gx('compare').open)runTrials();
     }
     function studioStart(){
-      syncMix();paintStudio();connectChat();
+      syncMix();syncWords();paintStudio();connectChat();
       page.addEventListener('visibilitychange',onVisibility);
       page.addEventListener('click',fallbackChange,true);
       win.addEventListener('focus',checkRole);
@@ -1498,7 +1792,7 @@
     }
     function finish(token,message) {
       if (token !== request) return;
-      loading=false; status=message; render();
+      loading=false; status=message; render();remember();
     }
     function failure(e) {
       if (e instanceof TypeError || e.name === 'TypeError' || e.name === 'NetworkError') {
@@ -1550,7 +1844,7 @@
           activeRepair=repair;
           alias=familyAlias; activeId=entry.id; choice=entry.id;
           stagedFaces=[];
-          paint(); pendingFamilies=null;
+          trackRecent(entry.id);paint(); pendingFamilies=null;
           const suffix=entry.kind==='file' ? '' : !stored ? ' · 本机缓存不可用' :
             stored.missing.length ? ' · 正在缓存到本机…' : ' · 已从本机读取';
           finish(token,'已应用「'+entry.name+'」'+suffix);
@@ -1836,6 +2130,8 @@
         field('quote-face').replaceChildren(option('','跟随正文'),...listGroups(group));
         refreshChoices(group);
         shownPicker=picker; shownEntries=state.entries;
+        library?.changed();
+        if(panelUI&&plus.rules.length)panelUI.rules();
       }
       field('weight').value=state.weight;
       picker.value=choice;
@@ -1871,6 +2167,7 @@
         scheduleWarm();
       });
       typography.attach(root); paint(); render();attachStudio();
+      extraPanel();
       field('list').addEventListener('change',()=>select(field('list').value));
       field('apply').addEventListener('click',importUrl);
       field('pick').addEventListener('click',()=>field('file').click());
@@ -1902,7 +2199,7 @@
         if(!entry || !win.confirm('从字体库移除「'+entry.name+'」？')) return;
         try {
           commit(state.entries.filter(e=>e.id!==entry.id),state.active===entry.id ? '' : state.active);
-          stars.delete(entry.id);
+          forget([entry.id]);
           for(const key of Object.keys(ranges))if(extras[key]===entry.id)extras[key]='';
           for(const [k,a] of extraFonts)if(a.id===entry.id)discard(k);
           persist();paintStudio();
@@ -1923,7 +2220,8 @@
     if(quoteId)void chooseQuote(quoteId);
     if(state.active) select(state.active); else scheduleWarm();
     studioStart();
-    return {attach,studioOpen,dispose(){
+    return {attach,studioOpen,locked:()=>restoring,dispose(){
+      words.stop();library?.close();backupJob.abort();win.clearTimeout(infoTimer);win.cancelAnimationFrame(optionsFrame);
       batchJob?.abort();
       studioStop();
       stopPalette();redrawInk=null;redrawGradient=null;win.cancelAnimationFrame(readingFrame);typography.setReading(null);
@@ -2051,6 +2349,10 @@ function sizeRules(root){
     typeRules+=outer+'{font-size:'+quoteScale+'% !important}';
   }
   if(!d?.enabled)return typeRules+gradientRules(selector,[],null);
+  return typeRules+decorate(d,selector);
+}
+function decorate(d,selector,rule=null){
+  let typeRules='';
   const rgba=(hex,percent)=>'rgba('+[1,3,5].map(i=>parseInt(hex.slice(i,i+2),16)).join(',')+','+(percent/100)+')';
   const ink=rgba(d.line,d.alpha), tint=rgba(d.fill,d.tint), t=d.thickness+'px';
   const flat='linear-gradient('+ink+','+ink+')';
@@ -2073,6 +2375,8 @@ function sizeRules(root){
     props['padding-inline']='.18em';
   }
   switch(d.style){
+    default:fineDecor(d,props,ink,rgba,edgeLine,strip);break;
+    case 'none':break;
     case 'solid':case 'dashed':case 'dotted':case 'wavy':case 'double':
       Object.assign(props,{'text-decoration-line':'underline','text-decoration-style':d.style,'text-decoration-color':ink,'text-decoration-thickness':t,'text-underline-offset':d.gap?'calc(.18em + '+d.gap+'px)':'.18em','text-decoration-skip-ink':'auto'});
       break;
@@ -2109,14 +2413,19 @@ function sizeRules(root){
     if(mode==='wash')props['padding-bottom']=d.gap+'px';
     if(mode==='wash')vertical=d.gap;
   }
-  if(vertical){
+  if(vertical&&!rule&&mode==='frame'){
     typeRules+=selector+':not(blockquote){line-height:calc(1lh + '+(vertical*2)+'px) !important}';
   }
   if(layers.length){
     delete props['background-color'];delete props['background-image'];
     props.background=layers.join(',')+', '+tint;
   }
-  return typeRules+selector+'{'+Object.entries(props).map(([key,val])=>key+':'+val+' !important').join(';')+'}'+gradientRules(selector,layers,tint);
+  if(rule?.mode==='gradient'){
+    delete props['background-color'];delete props['background-image'];
+    props.background=['linear-gradient(90deg,'+rule.from+','+rule.to+')',...layers,tint].join(',');
+    props['background-clip']=props['-webkit-background-clip']=['text',...layers.map(()=>'padding-box'),'padding-box'].join(',');
+  }
+  return typeRules+selector+'{'+Object.entries(props).map(([key,val])=>key+':'+val+' !important').join(';')+'}'+(rule?'':gradientRules(selector,layers,tint));
 }
     let extra=null,mixNames=[],demoNames={},extraFaces=[];
     function extraCss(root){
@@ -2200,6 +2509,25 @@ function sizeRules(root){
       }
       return result;
     }
+    let runtimePrefs={rules:[]};
+    function wordStyle(root){
+  if(root.host)return '';
+  const rank=':not(#pt1#pt2#pt3#pt4#pt5#pt6#pt7#pt8#pt9#pt10)';
+  let css=runtimePrefs.dim?'#chat .mes :is(.timestamp,.mesIDDisplay,.tokenCounterDisplay,.mes_timer,.mes_tokens,.mes_time)'+rank+'{opacity:.38!important}':'';
+  runtimePrefs.rules.forEach((r,i)=>{
+    if(!r.enabled||!r.words.trim())return;
+    const sel='#chat span[data-pt-word="'+i+'"]'+rank;
+    const d={enabled:true,line:r.line,style:r.style,thickness:1,gap:1,alpha:70,fill:r.fill,tint:r.tint?22:0,padX:0,padY:0};
+    if(r.style!=='none'||r.tint||r.mode==='gradient')css+=decorate(d,sel,r);
+    const styles=[];
+    if(r.alias)styles.push('font-family:"'+r.alias+'",'+(family?'"'+family+'",':'')+fallback);
+    if(r.weight)styles.push('font-weight:'+r.weight);
+    if(r.size!==100)styles.push('font-size:'+r.size+'%');
+    if(r.mode!=='keep')styles.push('color:'+r.from,'-webkit-text-fill-color:'+(r.mode==='gradient'?'transparent':'currentColor'));
+    if(styles.length)css+=sel+'{'+styles.join('!important;')+'!important}';
+  });
+  return css;
+}
     function css(root) {
       // Two IDs give these user-selected overrides precedence over themed control styles.
       const scope = root.host ? '' : ':root ';
@@ -2224,7 +2552,7 @@ function sizeRules(root){
         rules+=scope+priority+text+'{font-weight:var(--gaga-type-weight,'+weight+') !important}';
       }
       if(root===shadow && previewPalette)rules+='.proof,.example{background-color:'+previewPalette.bg+' !important}.proof-top{background-color:'+previewPalette.uiBg+';border-radius:4px;padding:2px 5px}';
-      return rules+sizeRules(root)+readingRules(root)+quoteRules(root)+inkRules(root)+extraCss(root);
+      return rules+sizeRules(root)+readingRules(root)+quoteRules(root)+inkRules(root)+extraCss(root)+wordStyle(root);
     }
     function draw(root, item) {
       const owner = root.ownerDocument || root;
@@ -2288,17 +2616,23 @@ function sizeRules(root){
       }
       for (const frame of root.querySelectorAll('iframe')) visit(frame);
     }
-    function refresh() {
-      if (!family && !weight && !decoration?.enabled && !hasQuoteType() && !hasInks() && !hasReading() && !extra) {
+    let refreshFrame=0,dead=false;
+    function refresh(){
+      if(!dead&&!refreshFrame)refreshFrame=requestAnimationFrame(()=>{refreshFrame=0;flush();});
+    }
+    function flush() {
+      if(dead)return;
+      if (!runtimePrefs.dim && !runtimePrefs.rules.length && !family && !weight && !decoration?.enabled && !hasQuoteType() && !hasInks() && !hasReading() && !extra) {
 
         for (const [root,item] of roots) remove(root,item);
         return;
       }
       prune(); add(page);
-      if (shadow) add(shadow);
-      for (const [root,item] of roots) draw(root,item);
+      if (shadow?.host.isConnected && dialog?.open) add(shadow);
+      for (const [root,item] of roots) if(root!==shadow || dialog?.open)draw(root,item);
     }
     return {
+      destroy(){dead=true;cancelAnimationFrame(refreshFrame);for(const [root,item] of roots)remove(root,item);},
       setFont(name,newFaces) {
         if(family===name && globalFaces===newFaces)return;
         family=name;globalFaces=newFaces;faces=globalFaces.concat(quoteFaces,extraFaces);refresh();
@@ -2308,7 +2642,8 @@ function sizeRules(root){
       },
       setQuoteSize(value){if(value!==quoteScale){quoteScale=value;refresh();}
       },
-      setStudio(next,mix,demo,assets){
+      setStudio(next,mix,demo,assets,run={rules:[]}){
+        runtimePrefs=run;
         extra=next;mixNames=mix;demoNames=demo;
         if(extraFaces.length!==assets.length||assets.some((f,i)=>extraFaces[i]!==f)){
           extraFaces=assets;faces=globalFaces.concat(quoteFaces,extraFaces);
@@ -2327,10 +2662,32 @@ function sizeRules(root){
         decoration=value;refresh();
       },
       setWeight(value) { if (weight!==value) { weight=value; refresh(); } },
-      attach(root) { if (family || weight || decoration?.enabled || hasQuoteType() || hasInks() || hasReading() || extra) add(root); }
+      attach(root) { refresh();if (family || weight || decoration?.enabled || hasQuoteType() || hasInks() || hasReading() || extra) add(root); }
     };
   }
 
+
+
+  const powerKey='puppytype.enabled';
+  let enabled=true,powerBox;
+  try{enabled=localStorage.getItem(powerKey)!=='false';}catch{}
+  function togglePlugin(value){
+    if(fonts?.locked()){if(powerBox)powerBox.checked=enabled;return;}
+    try{localStorage.setItem(powerKey,String(value));}catch{}
+    restart(value);
+  }
+  function restart(value,notice){
+    const reopen=dialog?.open;
+    fonts?.dispose();typography?.destroy();
+    dialog?.remove();dialog=shadow=fonts=typography=null;
+    enabled=value;
+    if(powerBox)powerBox.checked=enabled;
+    if(enabled){typography=createTypography(doc);fonts=createFontLibrary(host,typography);}
+    if(reopen){
+      openPanel();
+      if(notice)shadow.getElementById('pt-feedback').textContent=notice;
+    }
+  }
 
   function openPanel(){
     if(!dialog){
@@ -2342,7 +2699,7 @@ function sizeRules(root){
       shadow=holder.attachShadow({mode:'open'});
       const css=doc.createElement('style');
       css.textContent=":host{all:initial;display:block;color-scheme:light;font:15px/1.55 system-ui,sans-serif;color:#202f29;background:#fcfaf4;--line:#d8dbce;--green:#23574a}*{box-sizing:border-box}[hidden]{display:none!important}button,input,textarea,select{font:inherit;color:inherit}button,summary,select{cursor:pointer}button,select,input,textarea{border:1px solid #c6cdbf;border-radius:9px;background:#fffef9;padding:9px 12px;min-height:42px}button:hover,summary:hover{background:#eaf0e5}button:disabled{opacity:.5;cursor:default}:focus-visible{outline:3px solid #408f79;outline-offset:2px}button.primary{background:var(--green);color:white;border-color:var(--green)}.sheet{max-height:86vh;max-height:min(86dvh,780px);display:flex;flex-direction:column}header{display:flex;justify-content:space-between;align-items:center;padding:18px 24px 15px;border-bottom:1px solid var(--line);flex-shrink:0}.brand{display:flex;align-items:center;gap:9px}.puppy-painter{display:block;object-fit:contain;flex:none}h1{font:650 22px/1.2 system-ui,sans-serif;letter-spacing:.07em;margin:0}.close{height:42px;width:42px;padding:0;border:0;background:transparent;font-size:27px;color:#496056}main{overflow:auto;overscroll-behavior:contain;padding:20px 24px 24px;scrollbar-width:thin}.proof{background:#e8eee1;color:#1c4438;padding:16px 20px;border:1px solid #cbd6c3;border-radius:13px}.proof-top,.glyphs{display:flex;align-items:baseline;justify-content:space-between;gap:12px}.proof-top{font-size:12px;color:#415d4f}.proof-top strong{overflow-wrap:anywhere}.proof p{font-size:clamp(30px,8vw,44px);line-height:1.45;letter-spacing:.075em;margin:10px 0 7px}.glyphs{border-top:1px solid #beccba;padding-top:9px;font-size:14px;flex-wrap:wrap}.glyphs span{letter-spacing:.09em}.settings{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:12px;margin:20px 0 8px}label{display:block;margin-bottom:5px;font-size:13px;font-weight:600;color:#405447}select,input,textarea{width:100%;min-width:0}textarea{resize:vertical}.status,small{font-size:13px;color:#516252;overflow-wrap:anywhere}.status{margin:8px 0 17px}.actions{display:flex;gap:7px;margin-top:9px}.actions button{font-size:13px}details{border-top:1px solid var(--line)}summary{display:flex;justify-content:space-between;align-items:center;list-style:none;padding:12px 2px;font-weight:600;min-height:44px}summary::-webkit-details-marker{display:none}summary::after{content:'＋';color:var(--green)}details[open]>summary::after{content:'－'}.inside{display:grid;gap:8px;padding:4px 2px 15px}.inside label{margin:4px 0 0}@media(max-width:450px){header{padding:12px 16px}main{padding:14px 16px 18px}.settings{gap:8px}.proof{padding:13px 15px}}@media(max-width:340px){.settings{grid-template-columns:1fr}}.enable-decor{display:flex;align-items:center;gap:8px;min-height:40px}.enable-decor input{width:18px;min-height:18px;height:18px;margin:0;accent-color:var(--green)}.decor-grid{display:grid;gap:8px}.swatches{display:flex;gap:16px}.swatches label{display:flex;align-items:center;gap:7px}.swatches input{width:36px;height:32px;min-height:32px;padding:2px;cursor:pointer}.setting-range{display:grid;grid-template-columns:1fr auto;align-items:center}.setting-range input{grid-column:1/-1;min-height:27px;padding:0;accent-color:var(--green)}output{font-size:12px;font-variant-numeric:tabular-nums}.example{padding:12px 14px;border:1px solid var(--line);border-radius:8px;background:#fffef9}.glyphs .sample-body{min-width:0;line-height:1.85;overflow-wrap:anywhere}.glyphs .sample-quote{quotes:\"“\" \"”\" \"‘\" \"’\"}.glyphs .sample-bold{letter-spacing:.08em;white-space:nowrap}.ink-list{display:grid}.ink-row{display:grid;grid-template-columns:minmax(0,1fr) 46px auto;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid var(--line)}.ink-row label{margin:0}.ink-caption small{display:block;font-size:12px;font-weight:400}.ink-row input[type=color]{width:44px;height:40px;min-height:40px;padding:3px;cursor:pointer}.ink-enable{display:flex;align-items:center;gap:5px;min-height:40px;cursor:pointer}.ink-enable input{width:17px;height:17px;min-height:17px;margin:0;accent-color:var(--green)}.glyphs .reading-sample{flex:1 1 100%}.proof .reading-sample p{font:inherit;line-height:inherit;letter-spacing:normal;margin:0}.proof .reading-sample p+p{margin-top:.55em}.gradient-controls{padding:2px 0 10px}#gaga-font-read-strip{height:9px;border-radius:5px}.gx-pair,.gx-role{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;align-items:end}.gx-wide{grid-template-columns:minmax(0,1fr) auto}.gx-role{grid-template-columns:minmax(0,1fr) 46px;align-items:center}.gx-swatch{display:flex;align-items:center;justify-content:space-between;gap:4px;flex-wrap:wrap}.gx-swatch input,.gx-role input[type=color]{padding:3px;width:43px;height:38px;min-height:38px;cursor:pointer}.gx-sub,.gx-choice{display:grid;gap:9px;padding:12px;background:#eaf0e7;border-radius:11px;min-width:0}.gx-line{font-size:19px;line-height:1.8;overflow-wrap:anywhere;white-space:pre-wrap}.gx-choice select{max-width:100%}.inside,.inside>*,.gx-pair>*,.settings>*{min-width:0}.inside{grid-template-columns:minmax(0,1fr)}.sheet{overflow-wrap:anywhere}.sheet small:empty{display:none}#gx-notice:not(:empty){display:block;margin:8px 0}.sheet[data-panel=dark]{--gx-paper:#192924;--gx-fg:#f2efde;--gx-muted:#bfd0c5;--gx-tile:#243a33;--gx-rule:#415c50;--gx-accent:#a7d8b8;--gx-on:#13231c;color-scheme:dark}\n.sheet:not([data-panel=cream]){--green:var(--gx-accent);--line:var(--gx-rule);background:var(--gx-paper);color:var(--gx-fg)}\n.sheet:not([data-panel=cream]) :is(button,input,select,textarea,.example,.proof,.gx-sub,.gx-choice){background-color:var(--gx-tile);border-color:var(--gx-rule);color:var(--gx-fg)}\n.sheet:not([data-panel=cream]) :is(small,label,output,.status,.proof-top){color:var(--gx-muted)}\n.sheet:not([data-panel=cream]) :is(summary:hover,button:hover){background:var(--gx-rule)}\n.sheet:not([data-panel=cream]) .primary{background:var(--gx-accent);color:var(--gx-on)}\n.sheet:not([data-panel=cream]) .glyphs{border-color:var(--gx-rule)}.sheet select{overflow:hidden;text-overflow:ellipsis}.sheet input[type=time]{max-width:100%}.sheet button{overflow-wrap:anywhere}.sheet .gx-pair button{padding-inline:7px}@media(max-width:365px){.gx-pair:not(.gx-wide){grid-template-columns:minmax(0,1fr)}}\n.sheet[data-preview=light] :is(.proof,.example){background:#f2f3e9!important;color:#233d34!important;border-color:#c5ccbd!important}\n.sheet[data-preview=light] .proof .proof-top{color:#466052}\n.sheet[data-preview=dark] :is(.proof,.example){background:#1e302e!important;color:#f6f3e8!important;border-color:#51645c!important}\n.sheet[data-preview=dark] .proof .proof-top{color:#c0d1c5}\n.sheet[data-preview] .proof .glyphs{border-color:#869b9044}\n.sheet:has(.proof) main{min-height:0}\n";
-      shadow.innerHTML="<div class=\"sheet\">\n<header><div class=\"brand\"><img class=\"puppy-painter\" width=\"68\" height=\"53\" alt=\"\" draggable=\"false\"><h1>嘎嘎字体</h1></div><button class=\"close\" id=\"dismiss\" type=\"button\" aria-label=\"关闭字体面板\">×</button></header>\n<main>\n<section class=\"proof\" aria-label=\"当前字体预览\"><div class=\"proof-top\"><span>字样预览</span><strong id=\"gaga-font-preview-name\">酒馆原字体</strong></div><p class=\"sample-body\">山月照归人</p><div class=\"glyphs\"><div class=\"reading-sample sample-body\"><p><em class=\"sample-italic\">夜风微凉</em>，他说：<q class=\"sample-quote\">前面还有一盏灯。</q><br>抬头时，山月刚越过屋檐。</p><p>街口的<strong class=\"sample-bold\">灯亮了</strong>，归人推开木门。</p></div><strong class=\"sample-bold\">Aa · 0123</strong></div></section>\n<div class=\"settings\"><div><label for=\"gaga-font-list\">全局字体</label><select id=\"gaga-font-list\"></select></div><div><label for=\"gaga-font-weight\">字重</label><select id=\"gaga-font-weight\"></select></div></div>\n<div class=\"actions\" id=\"gaga-font-manage\" hidden><button id=\"gaga-font-rename\" type=\"button\">重命名</button><button id=\"gaga-font-remove\" type=\"button\">移除字体</button></div>\n<div class=\"status\" role=\"status\" aria-live=\"polite\" id=\"gaga-font-status\"></div>\n<div class=\"gx-pair\"><button type=\"button\" id=\"gx-favorite\" class=\"\">☆ 收藏字体</button><button type=\"button\" id=\"gx-compareNow\" class=\"\">对比试读</button></div><small id=\"gx-notice\" role=\"status\"></small><details id=\"gx-presets\"><summary>排版预设与分享</summary><div class=\"inside\"><div class=\"gx-pair gx-wide\"><div><label for=\"gx-saved\">我的预设</label><select id=\"gx-saved\"></select></div><button type=\"button\" id=\"gx-use\" class=\"primary\">应用</button></div>\n  <label for=\"gx-presetName\">预设名称</label><input id=\"gx-presetName\" maxlength=\"48\" placeholder=\"例如 月下读书\">\n  <div class=\"gx-pair\"><button type=\"button\" id=\"gx-save\" class=\"\">另存当前搭配</button><button type=\"button\" id=\"gx-overwrite\" class=\"\">更新所选预设</button></div>\n  <button type=\"button\" id=\"gx-delete\" class=\"\">删除所选预设</button>\n  <label for=\"gx-code\">分享码</label><textarea id=\"gx-code\" rows=\"2\" placeholder=\"粘贴分享码，或生成当前搭配的分享码\"></textarea>\n  <div class=\"gx-pair\"><button type=\"button\" id=\"gx-export\" class=\"\">生成并复制</button><button type=\"button\" id=\"gx-import\" class=\"\">导入为预设</button></div><small>分享码只含排版设置和字体标识。自定义字体需在接收设备上另行导入。</small><small id=\"gx-presetNote\" role=\"status\"></small></div></details><details><summary>字号与排版</summary><div class=\"inside\"><div class=\"setting-range\"><label for=\"gx-tracking\">字间距</label><output id=\"gx-show-tracking\" for=\"gx-tracking\"></output><input type=\"range\" id=\"gx-tracking\" data-opt=\"tracking\" min=\"-1\" max=\"5\" step=\"0.1\"></div><div class=\"setting-range\"><label for=\"gx-inset\">正文左右边距</label><output id=\"gx-show-inset\" for=\"gx-inset\"></output><input type=\"range\" id=\"gx-inset\" data-opt=\"inset\" min=\"0\" max=\"48\" step=\"1\"></div><label class=\"enable-decor\"><input type=\"checkbox\" id=\"gx-indent\" data-opt=\"indent\">首行缩进两字</label><label class=\"enable-decor\"><input type=\"checkbox\" id=\"gx-strict\" data-opt=\"strict\">严格中文标点换行</label><label class=\"enable-decor\"><input type=\"checkbox\" id=\"gaga-font-read-bodySizeOn\">自定义正文字号</label><div class=\"setting-range\"><label for=\"gaga-font-read-bodySize\">正文字号</label><output id=\"gaga-font-read-bodySize-out\" for=\"gaga-font-read-bodySize\"></output><input type=\"range\" id=\"gaga-font-read-bodySize\" min=\"12\" max=\"36\" step=\"1\"></div><button type=\"button\" id=\"gaga-font-read-bodySize-reset\">恢复正文字号</button><label class=\"enable-decor\"><input type=\"checkbox\" id=\"gaga-font-read-uiSizeOn\">自定义界面字号</label><div class=\"setting-range\"><label for=\"gaga-font-read-uiSize\">界面字号</label><output id=\"gaga-font-read-uiSize-out\" for=\"gaga-font-read-uiSize\"></output><input type=\"range\" id=\"gaga-font-read-uiSize\" min=\"12\" max=\"24\" step=\"1\"></div><button type=\"button\" id=\"gaga-font-read-uiSize-reset\">恢复界面字号</button><label class=\"enable-decor\"><input id=\"gaga-font-read-lineOn\" type=\"checkbox\">自定义行高</label><div class=\"setting-range\"><label for=\"gaga-font-read-line\">行高</label><output id=\"gaga-font-read-line-out\" for=\"gaga-font-read-line\"></output><input id=\"gaga-font-read-line\" type=\"range\" min=\"1.2\" max=\"3\" step=\"0.05\"></div><label class=\"enable-decor\"><input id=\"gaga-font-read-paraOn\" type=\"checkbox\">自定义段落间距</label><div class=\"setting-range\"><label for=\"gaga-font-read-para\">段落间距</label><output id=\"gaga-font-read-para-out\" for=\"gaga-font-read-para\"></output><input id=\"gaga-font-read-para\" type=\"range\" min=\"0\" max=\"2.5\" step=\"0.05\"></div></div></details><details id=\"ink-panel\"><summary>文字颜色</summary><div class=\"inside\"><label class=\"enable-decor\"><input id=\"gaga-font-auto-on\" type=\"checkbox\">自动配色</label><label for=\"gaga-font-auto-source\">配色来源</label><select id=\"gaga-font-auto-source\"><option value=\"page\">读取页面</option><option value=\"wall\">读取壁纸</option></select><small id=\"gaga-font-auto-note\" role=\"status\"></small><button id=\"gaga-font-auto-now\" type=\"button\">重新取色</button><div class=\"ink-list\"><div class=\"ink-row\"><label class=\"ink-caption\" for=\"gaga-font-ink-ui\">界面文字<small id=\"gaga-font-ink-value-ui\">跟随主题</small></label><input id=\"gaga-font-ink-ui\" type=\"color\" aria-label=\"界面文字颜色\"><label class=\"ink-enable\"><input id=\"gaga-font-ink-on-ui\" type=\"checkbox\" aria-label=\"启用界面文字自定义颜色\">自定义</label></div><div class=\"ink-row\"><label class=\"ink-caption\" for=\"gaga-font-ink-body\">正文<small id=\"gaga-font-ink-value-body\">跟随主题</small></label><input id=\"gaga-font-ink-body\" type=\"color\" aria-label=\"正文颜色\"><label class=\"ink-enable\"><input id=\"gaga-font-ink-on-body\" type=\"checkbox\" aria-label=\"启用正文自定义颜色\">自定义</label></div><div class=\"ink-row\"><label class=\"ink-caption\" for=\"gaga-font-ink-quote\">引用<small id=\"gaga-font-ink-value-quote\">跟随主题</small></label><input id=\"gaga-font-ink-quote\" type=\"color\" aria-label=\"引用颜色\"><label class=\"ink-enable\"><input id=\"gaga-font-ink-on-quote\" type=\"checkbox\" aria-label=\"启用引用自定义颜色\">自定义</label></div><div class=\"ink-row\"><label class=\"ink-caption\" for=\"gaga-font-ink-italic\">斜体与思维链<small id=\"gaga-font-ink-value-italic\">跟随主题</small></label><input id=\"gaga-font-ink-italic\" type=\"color\" aria-label=\"斜体与思维链颜色\"><label class=\"ink-enable\"><input id=\"gaga-font-ink-on-italic\" type=\"checkbox\" aria-label=\"启用斜体与思维链自定义颜色\">自定义</label></div><div class=\"ink-row\"><label class=\"ink-caption\" for=\"gaga-font-ink-bold\">粗体<small id=\"gaga-font-ink-value-bold\">跟随主题</small></label><input id=\"gaga-font-ink-bold\" type=\"color\" aria-label=\"粗体颜色\"><label class=\"ink-enable\"><input id=\"gaga-font-ink-on-bold\" type=\"checkbox\" aria-label=\"启用粗体自定义颜色\">自定义</label></div></div><button type=\"button\" id=\"gaga-font-ink-reset\">全部跟随主题</button></div></details><details id=\"decor-panel\"><summary>引用字体与装饰</summary><div class=\"inside\"><div><label for=\"gx-marks\">引用符号</label><select id=\"gx-marks\" data-opt=\"marks\"><option value=\"default\">跟随主题</option><option value=\"corner\">「 」</option><option value=\"double\">『 』</option><option value=\"curl\">“ ”</option><option value=\"vertical\">﹁ ﹂</option><option value=\"book\">〈 〉</option></select></div><label for=\"gaga-font-quote-face\">引用字体</label><select id=\"gaga-font-quote-face\"></select><small role=\"status\" aria-live=\"polite\" id=\"gaga-font-quote-feedback\"></small><div class=\"setting-range\"><label for=\"gaga-font-quote-size\">引用字号</label><output for=\"gaga-font-quote-size\" id=\"gaga-font-quote-size-out\"></output><input id=\"gaga-font-quote-size\" type=\"range\" min=\"70\" max=\"160\" step=\"1\"></div><button id=\"gaga-font-quote-reset-size\" type=\"button\">恢复默认字号</button><label class=\"enable-decor\"><input id=\"gaga-font-read-gradient\" type=\"checkbox\">引用文字渐变</label><div id=\"gaga-font-read-gradient-controls\" class=\"inside gradient-controls\" hidden><label for=\"gaga-font-read-preset\">渐变配色</label><select id=\"gaga-font-read-preset\"></select><div id=\"gaga-font-read-strip\" aria-hidden=\"true\"></div><div class=\"swatches\"><label>起始色<input type=\"color\" id=\"gaga-font-read-from\"></label><label>结束色<input type=\"color\" id=\"gaga-font-read-to\"></label></div><div class=\"setting-range\"><label for=\"gaga-font-read-angle\">渐变方向</label><output id=\"gaga-font-read-angle-out\" for=\"gaga-font-read-angle\"></output><input id=\"gaga-font-read-angle\" type=\"range\" min=\"0\" max=\"360\" step=\"5\"></div></div><label class=\"enable-decor\"><input type=\"checkbox\" id=\"gaga-font-decor-enabled\">启用引用装饰</label><div class=\"example\"><q class=\"sample-quote\">微风吹过书页。</q></div><div id=\"gaga-font-decor-controls\" class=\"decor-grid\"><label for=\"gaga-font-decor-style\">装饰样式</label><select id=\"gaga-font-decor-style\"><optgroup label=\"基础线条\"><option value=\"none\">仅底色 · 无线条</option><option value=\"solid\">细实线</option><option value=\"dashed\">细虚线</option><option value=\"dotted\">细点线</option><option value=\"wavy\">波浪线</option><option value=\"double\">双线</option></optgroup><optgroup label=\"间隔与渐变\"><option value=\"dashlong\">疏长虚线</option><option value=\"morse\">点划线</option><option value=\"stitch\">斜针短线</option><option value=\"fade\">两端渐隐线</option></optgroup><optgroup label=\"纸面标记\"><option value=\"marker\">半高荧光笔</option><option value=\"wash\">渐淡墨带</option><option value=\"rails\">上下双栏线</option><option value=\"margin\">页边竖线</option></optgroup><optgroup label=\"边框与角标\"><option value=\"frame\">圆角细框</option><option value=\"diagonal\">对角书签</option><option value=\"corners\">四角定位线</option></optgroup></select><div class=\"swatches\"><label>装饰颜色<input type=\"color\" id=\"gaga-font-decor-line\"></label><label>引用底色<input type=\"color\" id=\"gaga-font-decor-fill\"></label></div><div class=\"setting-range\"><label for=\"gaga-font-decor-thickness\">装饰粗细</label><output id=\"gaga-font-out-thickness\" for=\"gaga-font-decor-thickness\"></output><input type=\"range\" id=\"gaga-font-decor-thickness\" min=\"0.5\" max=\"4\" step=\"0.25\"></div><div class=\"setting-range\" id=\"gaga-font-gap-row\" hidden><label id=\"gaga-font-gap-label\" for=\"gaga-font-decor-gap\">线条距文字</label><output id=\"gaga-font-out-gap\" for=\"gaga-font-decor-gap\"></output><input type=\"range\" id=\"gaga-font-decor-gap\" min=\"0\" max=\"8\" step=\"0.5\" value=\"0\"></div><div class=\"setting-range\" id=\"gaga-font-padY-row\" hidden><label id=\"gaga-font-padY-label\" for=\"gaga-font-decor-padY\">上下留白</label><output id=\"gaga-font-out-padY\" for=\"gaga-font-decor-padY\"></output><input type=\"range\" id=\"gaga-font-decor-padY\" min=\"0\" max=\"10\" step=\"0.5\" value=\"0\"></div><div class=\"setting-range\" id=\"gaga-font-padX-row\" hidden><label id=\"gaga-font-padX-label\" for=\"gaga-font-decor-padX\">左右留白</label><output id=\"gaga-font-out-padX\" for=\"gaga-font-decor-padX\"></output><input type=\"range\" id=\"gaga-font-decor-padX\" min=\"0\" max=\"12\" step=\"0.5\" value=\"0\"></div><div class=\"setting-range\"><label for=\"gaga-font-decor-alpha\">装饰不透明度</label><output id=\"gaga-font-out-alpha\" for=\"gaga-font-decor-alpha\"></output><input type=\"range\" id=\"gaga-font-decor-alpha\" min=\"0\" max=\"100\" step=\"1\"></div><div class=\"setting-range\"><label for=\"gaga-font-decor-tint\">底色不透明度</label><output id=\"gaga-font-out-tint\" for=\"gaga-font-decor-tint\"></output><input type=\"range\" id=\"gaga-font-decor-tint\" min=\"0\" max=\"100\" step=\"1\"></div></div></div></details><details id=\"gx-roles\"><summary>我和角色的字色</summary><div class=\"inside\"><div class=\"gx-role\"><label class=\"enable-decor\"><input type=\"checkbox\" id=\"gx-userOn\" data-opt=\"userOn\">我的正文</label><input type=\"color\" aria-label=\"我的正文颜色\" data-opt=\"userInk\" id=\"gx-userInk\"></div><div class=\"gx-role\"><label class=\"enable-decor\"><input type=\"checkbox\" id=\"gx-userQOn\" data-opt=\"userQOn\">我的引用</label><input type=\"color\" aria-label=\"我的引用颜色\" data-opt=\"userQInk\" id=\"gx-userQInk\"></div><div class=\"gx-role\"><label class=\"enable-decor\"><input type=\"checkbox\" id=\"gx-charOn\" data-opt=\"charOn\">角色正文</label><input type=\"color\" aria-label=\"角色正文颜色\" data-opt=\"charInk\" id=\"gx-charInk\"></div><div class=\"gx-role\"><label class=\"enable-decor\"><input type=\"checkbox\" id=\"gx-charQOn\" data-opt=\"charQOn\">角色引用</label><input type=\"color\" aria-label=\"角色引用颜色\" data-opt=\"charQInk\" id=\"gx-charQInk\"></div><small>勾选后优先使用该项单色。点击色块可直接启用。</small></div></details><details id=\"gx-effects\"><summary>渐变、阴影与描边</summary><div class=\"inside\"><label class=\"enable-decor\"><input type=\"checkbox\" id=\"gx-bodyGrad\" data-opt=\"bodyGrad\">正文渐变</label><div data-when=\"bodyGrad\" class=\"gx-sub\" hidden><div class=\"gx-pair\"><label class=\"gx-swatch\">起始色<input type=\"color\" id=\"gx-bodyFrom\" data-opt=\"bodyFrom\"></label><label class=\"gx-swatch\">结束色<input type=\"color\" id=\"gx-bodyTo\" data-opt=\"bodyTo\"></label></div><div class=\"setting-range\"><label for=\"gx-bodyAngle\">渐变方向</label><output id=\"gx-show-bodyAngle\" for=\"gx-bodyAngle\"></output><input type=\"range\" id=\"gx-bodyAngle\" data-opt=\"bodyAngle\" min=\"0\" max=\"360\" step=\"5\"></div></div><label class=\"enable-decor\"><input type=\"checkbox\" id=\"gx-boldGrad\" data-opt=\"boldGrad\">粗体渐变</label><div data-when=\"boldGrad\" class=\"gx-sub\" hidden><div class=\"gx-pair\"><label class=\"gx-swatch\">起始色<input type=\"color\" id=\"gx-boldFrom\" data-opt=\"boldFrom\"></label><label class=\"gx-swatch\">结束色<input type=\"color\" id=\"gx-boldTo\" data-opt=\"boldTo\"></label></div><div class=\"setting-range\"><label for=\"gx-boldAngle\">渐变方向</label><output id=\"gx-show-boldAngle\" for=\"gx-boldAngle\"></output><input type=\"range\" id=\"gx-boldAngle\" data-opt=\"boldAngle\" min=\"0\" max=\"360\" step=\"5\"></div></div><label class=\"enable-decor\"><input type=\"checkbox\" id=\"gx-italicGrad\" data-opt=\"italicGrad\">斜体渐变</label><div data-when=\"italicGrad\" class=\"gx-sub\" hidden><div class=\"gx-pair\"><label class=\"gx-swatch\">起始色<input type=\"color\" id=\"gx-italicFrom\" data-opt=\"italicFrom\"></label><label class=\"gx-swatch\">结束色<input type=\"color\" id=\"gx-italicTo\" data-opt=\"italicTo\"></label></div><div class=\"setting-range\"><label for=\"gx-italicAngle\">渐变方向</label><output id=\"gx-show-italicAngle\" for=\"gx-italicAngle\"></output><input type=\"range\" id=\"gx-italicAngle\" data-opt=\"italicAngle\" min=\"0\" max=\"360\" step=\"5\"></div></div><label class=\"enable-decor\"><input type=\"checkbox\" id=\"gx-shade\" data-opt=\"shade\">文字阴影</label><div data-when=\"shade\" class=\"gx-sub\" hidden><label class=\"gx-swatch\">阴影颜色<input type=\"color\" id=\"gx-shadeColor\" data-opt=\"shadeColor\"></label><div class=\"setting-range\"><label for=\"gx-shadeAlpha\">阴影不透明度</label><output id=\"gx-show-shadeAlpha\" for=\"gx-shadeAlpha\"></output><input type=\"range\" id=\"gx-shadeAlpha\" data-opt=\"shadeAlpha\" min=\"0\" max=\"100\" step=\"1\"></div><div class=\"setting-range\"><label for=\"gx-blur\">模糊半径</label><output id=\"gx-show-blur\" for=\"gx-blur\"></output><input type=\"range\" id=\"gx-blur\" data-opt=\"blur\" min=\"0\" max=\"10\" step=\"0.5\"></div><div class=\"setting-range\"><label for=\"gx-offset\">垂直偏移</label><output id=\"gx-show-offset\" for=\"gx-offset\"></output><input type=\"range\" id=\"gx-offset\" data-opt=\"offset\" min=\"-3\" max=\"4\" step=\"0.5\"></div></div><label class=\"enable-decor\"><input type=\"checkbox\" id=\"gx-stroke\" data-opt=\"stroke\">文字描边</label><div data-when=\"stroke\" class=\"gx-sub\" hidden><label class=\"gx-swatch\">描边颜色<input type=\"color\" id=\"gx-strokeColor\" data-opt=\"strokeColor\"></label><div class=\"setting-range\"><label for=\"gx-strokeWidth\">描边粗细</label><output id=\"gx-show-strokeWidth\" for=\"gx-strokeWidth\"></output><input type=\"range\" id=\"gx-strokeWidth\" data-opt=\"strokeWidth\" min=\"0.1\" max=\"1.5\" step=\"0.1\"></div><div class=\"setting-range\"><label for=\"gx-strokeAlpha\">描边不透明度</label><output id=\"gx-show-strokeAlpha\" for=\"gx-strokeAlpha\"></output><input type=\"range\" id=\"gx-strokeAlpha\" data-opt=\"strokeAlpha\" min=\"0\" max=\"100\" step=\"1\"></div></div><div><label for=\"gx-emphasis\">粗体标记</label><select id=\"gx-emphasis\" data-opt=\"emphasis\"><option value=\"none\">跟随主题</option><option value=\"dot\">下方圆点</option><option value=\"circle\">空心圆</option><option value=\"star\">小星号</option><option value=\"line\">细下划线</option><option value=\"wash\">淡色底纹</option></select></div><div data-when=\"emphasis\" class=\"gx-sub\" hidden><label class=\"gx-swatch\">标记颜色<input type=\"color\" id=\"gx-markColor\" data-opt=\"markColor\"></label><div class=\"setting-range\"><label for=\"gx-markAlpha\">标记不透明度</label><output id=\"gx-show-markAlpha\" for=\"gx-markAlpha\"></output><input type=\"range\" id=\"gx-markAlpha\" data-opt=\"markAlpha\" min=\"0\" max=\"100\" step=\"1\"></div></div></div></details><details id=\"gx-scripts\"><summary>多语言与数字混排</summary><div class=\"inside\"><div><label for=\"gx-zh\">中文字体</label><select id=\"gx-zh\" data-opt=\"zh\"></select></div><div><label for=\"gx-en\">英文字体</label><select id=\"gx-en\" data-opt=\"en\"></select></div><div><label for=\"gx-ko\">韩语字体</label><select id=\"gx-ko\" data-opt=\"ko\"></select><div class=\"gx-ko-sample\" lang=\"ko\">오늘도 좋은 하루 보내세요.</div></div><div><label for=\"gx-num\">数字字体</label><select id=\"gx-num\" data-opt=\"num\"></select></div><small>默认跟随全局。韩语请选择支持韩文的字体。</small><small role=\"status\" id=\"gx-mixNote\"></small></div></details><details id=\"gx-automatic\"><summary>角色与日夜切换</summary><div class=\"inside\"><strong id=\"gx-character\"></strong><div><label for=\"gx-bind\">当前角色的预设</label><select id=\"gx-bind\"></select></div><small id=\"gx-bindNote\"></small>\n  <label class=\"enable-decor\"><input type=\"checkbox\" id=\"gx-cycle\">按本地时间自动切换</label>\n  <div id=\"gx-schedule\" class=\"gx-sub\" hidden><div class=\"gx-pair\"><label>白天开始<input id=\"gx-dayStart\" type=\"time\"></label><label>夜晚开始<input id=\"gx-nightStart\" type=\"time\"></label></div><div><label for=\"gx-day\">白天预设</label><select id=\"gx-day\"></select></div><div><label for=\"gx-night\">夜晚预设</label><select id=\"gx-night\"></select></div></div><small id=\"gx-autoNote\" role=\"status\"></small></div></details><details id=\"gx-compare\"><summary>字体对比试读</summary><div class=\"inside\"><label for=\"gx-trial\">试读文字</label><textarea id=\"gx-trial\" rows=\"2\" maxlength=\"500\">山月照归人，灯火可亲。Chapter 12</textarea><div class=\"gx-choice\"><div><label for=\"gx-pick-a\">字体 A</label><select id=\"gx-pick-a\"></select></div><div class=\"gx-line\" id=\"gx-demo-a\"></div><button type=\"button\" id=\"gx-apply-a\" class=\"\">用作全局字体</button></div><div class=\"gx-choice\"><div><label for=\"gx-pick-b\">字体 B</label><select id=\"gx-pick-b\"></select></div><div class=\"gx-line\" id=\"gx-demo-b\"></div><button type=\"button\" id=\"gx-apply-b\" class=\"\">用作全局字体</button></div><div class=\"gx-choice\"><div><label for=\"gx-pick-c\">字体 C</label><select id=\"gx-pick-c\"></select></div><div class=\"gx-line\" id=\"gx-demo-c\"></div><button type=\"button\" id=\"gx-apply-c\" class=\"\">用作全局字体</button></div><small id=\"gx-compareNote\" role=\"status\"></small></div></details><details id=\"gx-appearance\"><summary>面板外观</summary><div class=\"inside\"><div><label for=\"gx-panel\">面板外观</label><select id=\"gx-panel\" data-opt=\"panel\"><option value=\"cream\">奶油白</option><option value=\"dark\">夜松绿</option><option value=\"theme\">跟随酒馆美化</option></select></div></div></details><details id=\"gaga-font-import\"><summary>导入自己的字体 · 支持批量与 ZIP</summary><div id=\"gaga-font-import-area\" class=\"inside\"></div></details>\n<details><summary>启动预缓存</summary><div class=\"inside\"><label for=\"gaga-font-warm\">启动时提前下载</label><select id=\"gaga-font-warm\"></select><small>提前保存一款常用字体，下载完成后可离线切换。</small></div></details>\n</main></div>";
+      shadow.innerHTML="<div class=\"sheet\">\n<header><div class=\"brand\"><img class=\"puppy-painter\" width=\"68\" height=\"53\" alt=\"\" draggable=\"false\"><h1>嘎嘎字体</h1></div><button class=\"close\" id=\"dismiss\" type=\"button\" aria-label=\"关闭字体面板\">×</button></header>\n<main>\n<section class=\"proof\" aria-label=\"当前字体预览\"><div class=\"proof-top\"><span>字样预览</span><strong id=\"gaga-font-preview-name\">酒馆原字体</strong></div><p class=\"sample-body\">山月照归人</p><div class=\"glyphs\"><div class=\"reading-sample sample-body\"><p><em class=\"sample-italic\">夜风微凉</em>，他说：<q class=\"sample-quote\">前面还有一盏灯。</q><br>抬头时，山月刚越过屋檐。</p><p>街口的<strong class=\"sample-bold\">灯亮了</strong>，归人推开木门。</p></div><strong class=\"sample-bold\">Aa · 0123</strong></div></section>\n<div class=\"settings\"><div><label for=\"gaga-font-list\">全局字体</label><select id=\"gaga-font-list\"></select></div><div><label for=\"gaga-font-weight\">字重</label><select id=\"gaga-font-weight\"></select></div></div>\n<div class=\"actions\" id=\"gaga-font-manage\" hidden><button id=\"gaga-font-rename\" type=\"button\">重命名</button><button id=\"gaga-font-remove\" type=\"button\">移除字体</button></div>\n<div class=\"status\" role=\"status\" aria-live=\"polite\" id=\"gaga-font-status\"></div>\n<div class=\"gx-pair\"><button type=\"button\" id=\"gx-favorite\" class=\"\">☆ 收藏字体</button><button type=\"button\" id=\"gx-compareNow\" class=\"\">对比试读</button></div><small id=\"gx-notice\" role=\"status\"></small><details id=\"gx-presets\"><summary>排版预设与分享</summary><div class=\"inside\"><div class=\"gx-pair gx-wide\"><div><label for=\"gx-saved\">我的预设</label><select id=\"gx-saved\"></select></div><button type=\"button\" id=\"gx-use\" class=\"primary\">应用</button></div>\n  <label for=\"gx-presetName\">预设名称</label><input id=\"gx-presetName\" maxlength=\"48\" placeholder=\"例如 月下读书\">\n  <div class=\"gx-pair\"><button type=\"button\" id=\"gx-save\" class=\"\">另存当前搭配</button><button type=\"button\" id=\"gx-overwrite\" class=\"\">更新所选预设</button></div>\n  <button type=\"button\" id=\"gx-delete\" class=\"\">删除所选预设</button>\n  <label for=\"gx-code\">分享码</label><textarea id=\"gx-code\" rows=\"2\" placeholder=\"粘贴分享码，或生成当前搭配的分享码\"></textarea>\n  <div class=\"gx-pair\"><button type=\"button\" id=\"gx-export\" class=\"\">生成并复制</button><button type=\"button\" id=\"gx-import\" class=\"\">导入为预设</button></div><small>分享码只含排版设置和字体标识。自定义字体需在接收设备上另行导入。</small><small id=\"gx-presetNote\" role=\"status\"></small></div></details><details><summary>字号与排版</summary><div class=\"inside\"><div class=\"setting-range\"><label for=\"gx-tracking\">字间距</label><output id=\"gx-show-tracking\" for=\"gx-tracking\"></output><input type=\"range\" id=\"gx-tracking\" data-opt=\"tracking\" min=\"-1\" max=\"5\" step=\"0.1\"></div><div class=\"setting-range\"><label for=\"gx-inset\">正文左右边距</label><output id=\"gx-show-inset\" for=\"gx-inset\"></output><input type=\"range\" id=\"gx-inset\" data-opt=\"inset\" min=\"0\" max=\"48\" step=\"1\"></div><label class=\"enable-decor\"><input type=\"checkbox\" id=\"gx-indent\" data-opt=\"indent\">首行缩进两字</label><label class=\"enable-decor\"><input type=\"checkbox\" id=\"gx-strict\" data-opt=\"strict\">严格中文标点换行</label><label class=\"enable-decor\"><input type=\"checkbox\" id=\"gaga-font-read-bodySizeOn\">自定义正文字号</label><div class=\"setting-range\"><label for=\"gaga-font-read-bodySize\">正文字号</label><output id=\"gaga-font-read-bodySize-out\" for=\"gaga-font-read-bodySize\"></output><input type=\"range\" id=\"gaga-font-read-bodySize\" min=\"12\" max=\"36\" step=\"1\"></div><button type=\"button\" id=\"gaga-font-read-bodySize-reset\">恢复正文字号</button><label class=\"enable-decor\"><input type=\"checkbox\" id=\"gaga-font-read-uiSizeOn\">自定义界面字号</label><div class=\"setting-range\"><label for=\"gaga-font-read-uiSize\">界面字号</label><output id=\"gaga-font-read-uiSize-out\" for=\"gaga-font-read-uiSize\"></output><input type=\"range\" id=\"gaga-font-read-uiSize\" min=\"12\" max=\"24\" step=\"1\"></div><button type=\"button\" id=\"gaga-font-read-uiSize-reset\">恢复界面字号</button><label class=\"enable-decor\"><input id=\"gaga-font-read-lineOn\" type=\"checkbox\">自定义行高</label><div class=\"setting-range\"><label for=\"gaga-font-read-line\">行高</label><output id=\"gaga-font-read-line-out\" for=\"gaga-font-read-line\"></output><input id=\"gaga-font-read-line\" type=\"range\" min=\"1.2\" max=\"3\" step=\"0.05\"></div><label class=\"enable-decor\"><input id=\"gaga-font-read-paraOn\" type=\"checkbox\">自定义段落间距</label><div class=\"setting-range\"><label for=\"gaga-font-read-para\">段落间距</label><output id=\"gaga-font-read-para-out\" for=\"gaga-font-read-para\"></output><input id=\"gaga-font-read-para\" type=\"range\" min=\"0\" max=\"2.5\" step=\"0.05\"></div></div></details><details id=\"ink-panel\"><summary>文字颜色</summary><div class=\"inside\"><label class=\"enable-decor\"><input id=\"gaga-font-auto-on\" type=\"checkbox\">自动配色</label><label for=\"gaga-font-auto-source\">配色来源</label><select id=\"gaga-font-auto-source\"><option value=\"page\">读取页面</option><option value=\"wall\">读取壁纸</option></select><small id=\"gaga-font-auto-note\" role=\"status\"></small><button id=\"gaga-font-auto-now\" type=\"button\">重新取色</button><div class=\"ink-list\"><div class=\"ink-row\"><label class=\"ink-caption\" for=\"gaga-font-ink-ui\">界面文字<small id=\"gaga-font-ink-value-ui\">跟随主题</small></label><input id=\"gaga-font-ink-ui\" type=\"color\" aria-label=\"界面文字颜色\"><label class=\"ink-enable\"><input id=\"gaga-font-ink-on-ui\" type=\"checkbox\" aria-label=\"启用界面文字自定义颜色\">自定义</label></div><div class=\"ink-row\"><label class=\"ink-caption\" for=\"gaga-font-ink-body\">正文<small id=\"gaga-font-ink-value-body\">跟随主题</small></label><input id=\"gaga-font-ink-body\" type=\"color\" aria-label=\"正文颜色\"><label class=\"ink-enable\"><input id=\"gaga-font-ink-on-body\" type=\"checkbox\" aria-label=\"启用正文自定义颜色\">自定义</label></div><div class=\"ink-row\"><label class=\"ink-caption\" for=\"gaga-font-ink-quote\">引用<small id=\"gaga-font-ink-value-quote\">跟随主题</small></label><input id=\"gaga-font-ink-quote\" type=\"color\" aria-label=\"引用颜色\"><label class=\"ink-enable\"><input id=\"gaga-font-ink-on-quote\" type=\"checkbox\" aria-label=\"启用引用自定义颜色\">自定义</label></div><div class=\"ink-row\"><label class=\"ink-caption\" for=\"gaga-font-ink-italic\">斜体与思维链<small id=\"gaga-font-ink-value-italic\">跟随主题</small></label><input id=\"gaga-font-ink-italic\" type=\"color\" aria-label=\"斜体与思维链颜色\"><label class=\"ink-enable\"><input id=\"gaga-font-ink-on-italic\" type=\"checkbox\" aria-label=\"启用斜体与思维链自定义颜色\">自定义</label></div><div class=\"ink-row\"><label class=\"ink-caption\" for=\"gaga-font-ink-bold\">粗体<small id=\"gaga-font-ink-value-bold\">跟随主题</small></label><input id=\"gaga-font-ink-bold\" type=\"color\" aria-label=\"粗体颜色\"><label class=\"ink-enable\"><input id=\"gaga-font-ink-on-bold\" type=\"checkbox\" aria-label=\"启用粗体自定义颜色\">自定义</label></div></div><button type=\"button\" id=\"gaga-font-ink-reset\">全部跟随主题</button></div></details><details id=\"decor-panel\"><summary>引用字体与装饰</summary><div class=\"inside\"><div><label for=\"gx-marks\">引用符号</label><select id=\"gx-marks\" data-opt=\"marks\"><option value=\"default\">跟随主题</option><option value=\"corner\">「 」</option><option value=\"double\">『 』</option><option value=\"curl\">“ ”</option><option value=\"vertical\">﹁ ﹂</option><option value=\"book\">〈 〉</option></select></div><label for=\"gaga-font-quote-face\">引用字体</label><select id=\"gaga-font-quote-face\"></select><small role=\"status\" aria-live=\"polite\" id=\"gaga-font-quote-feedback\"></small><div class=\"setting-range\"><label for=\"gaga-font-quote-size\">引用字号</label><output for=\"gaga-font-quote-size\" id=\"gaga-font-quote-size-out\"></output><input id=\"gaga-font-quote-size\" type=\"range\" min=\"70\" max=\"160\" step=\"1\"></div><button id=\"gaga-font-quote-reset-size\" type=\"button\">恢复默认字号</button><label class=\"enable-decor\"><input id=\"gaga-font-read-gradient\" type=\"checkbox\">引用文字渐变</label><div id=\"gaga-font-read-gradient-controls\" class=\"inside gradient-controls\" hidden><label for=\"gaga-font-read-preset\">渐变配色</label><select id=\"gaga-font-read-preset\"></select><div id=\"gaga-font-read-strip\" aria-hidden=\"true\"></div><div class=\"swatches\"><label>起始色<input type=\"color\" id=\"gaga-font-read-from\"></label><label>结束色<input type=\"color\" id=\"gaga-font-read-to\"></label></div><div class=\"setting-range\"><label for=\"gaga-font-read-angle\">渐变方向</label><output id=\"gaga-font-read-angle-out\" for=\"gaga-font-read-angle\"></output><input id=\"gaga-font-read-angle\" type=\"range\" min=\"0\" max=\"360\" step=\"5\"></div></div><label class=\"enable-decor\"><input type=\"checkbox\" id=\"gaga-font-decor-enabled\">启用引用装饰</label><div class=\"example\"><q class=\"sample-quote\">微风吹过书页。</q></div><div id=\"gaga-font-decor-controls\" class=\"decor-grid\"><label for=\"gaga-font-decor-style\">装饰样式</label><select id=\"gaga-font-decor-style\"><optgroup label=\"基础线条\"><option value=\"none\">仅底色 · 无线条</option><option value=\"solid\">细实线</option><option value=\"dashed\">细虚线</option><option value=\"dotted\">细点线</option><option value=\"wavy\">波浪线</option><option value=\"double\">双线</option></optgroup><optgroup label=\"间隔与渐变\"><option value=\"dashlong\">疏长虚线</option><option value=\"morse\">点划线</option><option value=\"stitch\">斜针短线</option><option value=\"fade\">两端渐隐线</option></optgroup><optgroup label=\"纸面标记\"><option value=\"marker\">半高荧光笔</option><option value=\"wash\">渐淡墨带</option><option value=\"rails\">上下双栏线</option><option value=\"margin\">页边竖线</option></optgroup><optgroup label=\"边框与角标\"><option value=\"frame\">圆角细框</option><option value=\"diagonal\">对角书签</option><option value=\"corners\">四角定位线</option><option value=\"aqua\">水彩笔刷</option><option value=\"sketch\">手绘波浪线</option><option value=\"pencil\">铅笔划线</option><option value=\"tape\">撕纸胶带</option><option value=\"spark\">星点虚线</option><option value=\"lace\">花边底纹</option><option value=\"weave\">双层交错线</option><option value=\"bleed\">墨迹晕染</option><option value=\"folio\">复古书页批注</option></optgroup></select><div class=\"swatches\"><label>装饰颜色<input type=\"color\" id=\"gaga-font-decor-line\"></label><label>引用底色<input type=\"color\" id=\"gaga-font-decor-fill\"></label></div><div class=\"setting-range\"><label for=\"gaga-font-decor-thickness\">装饰粗细</label><output id=\"gaga-font-out-thickness\" for=\"gaga-font-decor-thickness\"></output><input type=\"range\" id=\"gaga-font-decor-thickness\" min=\"0.5\" max=\"4\" step=\"0.25\"></div><div class=\"setting-range\" id=\"gaga-font-gap-row\" hidden><label id=\"gaga-font-gap-label\" for=\"gaga-font-decor-gap\">线条距文字</label><output id=\"gaga-font-out-gap\" for=\"gaga-font-decor-gap\"></output><input type=\"range\" id=\"gaga-font-decor-gap\" min=\"0\" max=\"8\" step=\"0.5\" value=\"0\"></div><div class=\"setting-range\" id=\"gaga-font-padY-row\" hidden><label id=\"gaga-font-padY-label\" for=\"gaga-font-decor-padY\">上下留白</label><output id=\"gaga-font-out-padY\" for=\"gaga-font-decor-padY\"></output><input type=\"range\" id=\"gaga-font-decor-padY\" min=\"0\" max=\"10\" step=\"0.5\" value=\"0\"></div><div class=\"setting-range\" id=\"gaga-font-padX-row\" hidden><label id=\"gaga-font-padX-label\" for=\"gaga-font-decor-padX\">左右留白</label><output id=\"gaga-font-out-padX\" for=\"gaga-font-decor-padX\"></output><input type=\"range\" id=\"gaga-font-decor-padX\" min=\"0\" max=\"12\" step=\"0.5\" value=\"0\"></div><div class=\"setting-range\"><label for=\"gaga-font-decor-alpha\">装饰不透明度</label><output id=\"gaga-font-out-alpha\" for=\"gaga-font-decor-alpha\"></output><input type=\"range\" id=\"gaga-font-decor-alpha\" min=\"0\" max=\"100\" step=\"1\"></div><div class=\"setting-range\"><label for=\"gaga-font-decor-tint\">底色不透明度</label><output id=\"gaga-font-out-tint\" for=\"gaga-font-decor-tint\"></output><input type=\"range\" id=\"gaga-font-decor-tint\" min=\"0\" max=\"100\" step=\"1\"></div></div></div></details><details id=\"gx-roles\"><summary>我和角色的字色</summary><div class=\"inside\"><div class=\"gx-role\"><label class=\"enable-decor\"><input type=\"checkbox\" id=\"gx-userOn\" data-opt=\"userOn\">我的正文</label><input type=\"color\" aria-label=\"我的正文颜色\" data-opt=\"userInk\" id=\"gx-userInk\"></div><div class=\"gx-role\"><label class=\"enable-decor\"><input type=\"checkbox\" id=\"gx-userQOn\" data-opt=\"userQOn\">我的引用</label><input type=\"color\" aria-label=\"我的引用颜色\" data-opt=\"userQInk\" id=\"gx-userQInk\"></div><div class=\"gx-role\"><label class=\"enable-decor\"><input type=\"checkbox\" id=\"gx-charOn\" data-opt=\"charOn\">角色正文</label><input type=\"color\" aria-label=\"角色正文颜色\" data-opt=\"charInk\" id=\"gx-charInk\"></div><div class=\"gx-role\"><label class=\"enable-decor\"><input type=\"checkbox\" id=\"gx-charQOn\" data-opt=\"charQOn\">角色引用</label><input type=\"color\" aria-label=\"角色引用颜色\" data-opt=\"charQInk\" id=\"gx-charQInk\"></div><small>勾选后优先使用该项单色。点击色块可直接启用。</small></div></details><details id=\"gx-effects\"><summary>渐变、阴影与描边</summary><div class=\"inside\"><label class=\"enable-decor\"><input type=\"checkbox\" id=\"gx-bodyGrad\" data-opt=\"bodyGrad\">正文渐变</label><div data-when=\"bodyGrad\" class=\"gx-sub\" hidden><div class=\"gx-pair\"><label class=\"gx-swatch\">起始色<input type=\"color\" id=\"gx-bodyFrom\" data-opt=\"bodyFrom\"></label><label class=\"gx-swatch\">结束色<input type=\"color\" id=\"gx-bodyTo\" data-opt=\"bodyTo\"></label></div><div class=\"setting-range\"><label for=\"gx-bodyAngle\">渐变方向</label><output id=\"gx-show-bodyAngle\" for=\"gx-bodyAngle\"></output><input type=\"range\" id=\"gx-bodyAngle\" data-opt=\"bodyAngle\" min=\"0\" max=\"360\" step=\"5\"></div></div><label class=\"enable-decor\"><input type=\"checkbox\" id=\"gx-boldGrad\" data-opt=\"boldGrad\">粗体渐变</label><div data-when=\"boldGrad\" class=\"gx-sub\" hidden><div class=\"gx-pair\"><label class=\"gx-swatch\">起始色<input type=\"color\" id=\"gx-boldFrom\" data-opt=\"boldFrom\"></label><label class=\"gx-swatch\">结束色<input type=\"color\" id=\"gx-boldTo\" data-opt=\"boldTo\"></label></div><div class=\"setting-range\"><label for=\"gx-boldAngle\">渐变方向</label><output id=\"gx-show-boldAngle\" for=\"gx-boldAngle\"></output><input type=\"range\" id=\"gx-boldAngle\" data-opt=\"boldAngle\" min=\"0\" max=\"360\" step=\"5\"></div></div><label class=\"enable-decor\"><input type=\"checkbox\" id=\"gx-italicGrad\" data-opt=\"italicGrad\">斜体渐变</label><div data-when=\"italicGrad\" class=\"gx-sub\" hidden><div class=\"gx-pair\"><label class=\"gx-swatch\">起始色<input type=\"color\" id=\"gx-italicFrom\" data-opt=\"italicFrom\"></label><label class=\"gx-swatch\">结束色<input type=\"color\" id=\"gx-italicTo\" data-opt=\"italicTo\"></label></div><div class=\"setting-range\"><label for=\"gx-italicAngle\">渐变方向</label><output id=\"gx-show-italicAngle\" for=\"gx-italicAngle\"></output><input type=\"range\" id=\"gx-italicAngle\" data-opt=\"italicAngle\" min=\"0\" max=\"360\" step=\"5\"></div></div><label class=\"enable-decor\"><input type=\"checkbox\" id=\"gx-shade\" data-opt=\"shade\">文字阴影</label><div data-when=\"shade\" class=\"gx-sub\" hidden><label class=\"gx-swatch\">阴影颜色<input type=\"color\" id=\"gx-shadeColor\" data-opt=\"shadeColor\"></label><div class=\"setting-range\"><label for=\"gx-shadeAlpha\">阴影不透明度</label><output id=\"gx-show-shadeAlpha\" for=\"gx-shadeAlpha\"></output><input type=\"range\" id=\"gx-shadeAlpha\" data-opt=\"shadeAlpha\" min=\"0\" max=\"100\" step=\"1\"></div><div class=\"setting-range\"><label for=\"gx-blur\">模糊半径</label><output id=\"gx-show-blur\" for=\"gx-blur\"></output><input type=\"range\" id=\"gx-blur\" data-opt=\"blur\" min=\"0\" max=\"10\" step=\"0.5\"></div><div class=\"setting-range\"><label for=\"gx-offset\">垂直偏移</label><output id=\"gx-show-offset\" for=\"gx-offset\"></output><input type=\"range\" id=\"gx-offset\" data-opt=\"offset\" min=\"-3\" max=\"4\" step=\"0.5\"></div></div><label class=\"enable-decor\"><input type=\"checkbox\" id=\"gx-stroke\" data-opt=\"stroke\">文字描边</label><div data-when=\"stroke\" class=\"gx-sub\" hidden><label class=\"gx-swatch\">描边颜色<input type=\"color\" id=\"gx-strokeColor\" data-opt=\"strokeColor\"></label><div class=\"setting-range\"><label for=\"gx-strokeWidth\">描边粗细</label><output id=\"gx-show-strokeWidth\" for=\"gx-strokeWidth\"></output><input type=\"range\" id=\"gx-strokeWidth\" data-opt=\"strokeWidth\" min=\"0.1\" max=\"1.5\" step=\"0.1\"></div><div class=\"setting-range\"><label for=\"gx-strokeAlpha\">描边不透明度</label><output id=\"gx-show-strokeAlpha\" for=\"gx-strokeAlpha\"></output><input type=\"range\" id=\"gx-strokeAlpha\" data-opt=\"strokeAlpha\" min=\"0\" max=\"100\" step=\"1\"></div></div><div><label for=\"gx-emphasis\">粗体标记</label><select id=\"gx-emphasis\" data-opt=\"emphasis\"><option value=\"none\">跟随主题</option><option value=\"dot\">下方圆点</option><option value=\"circle\">空心圆</option><option value=\"star\">小星号</option><option value=\"line\">细下划线</option><option value=\"wash\">淡色底纹</option></select></div><div data-when=\"emphasis\" class=\"gx-sub\" hidden><label class=\"gx-swatch\">标记颜色<input type=\"color\" id=\"gx-markColor\" data-opt=\"markColor\"></label><div class=\"setting-range\"><label for=\"gx-markAlpha\">标记不透明度</label><output id=\"gx-show-markAlpha\" for=\"gx-markAlpha\"></output><input type=\"range\" id=\"gx-markAlpha\" data-opt=\"markAlpha\" min=\"0\" max=\"100\" step=\"1\"></div></div></div></details><details id=\"gx-scripts\"><summary>多语言与数字混排</summary><div class=\"inside\"><div><label for=\"gx-zh\">中文字体</label><select id=\"gx-zh\" data-opt=\"zh\"></select></div><div><label for=\"gx-en\">英文字体</label><select id=\"gx-en\" data-opt=\"en\"></select></div><div><label for=\"gx-ko\">韩语字体</label><select id=\"gx-ko\" data-opt=\"ko\"></select><div class=\"gx-ko-sample\" lang=\"ko\">오늘도 좋은 하루 보내세요.</div></div><div><label for=\"gx-num\">数字字体</label><select id=\"gx-num\" data-opt=\"num\"></select></div><small>默认跟随全局。韩语请选择支持韩文的字体。</small><small role=\"status\" id=\"gx-mixNote\"></small></div></details><details id=\"gx-automatic\"><summary>角色与日夜切换</summary><div class=\"inside\"><strong id=\"gx-character\"></strong><div><label for=\"gx-bind\">当前角色的预设</label><select id=\"gx-bind\"></select></div><small id=\"gx-bindNote\"></small>\n  <label class=\"enable-decor\"><input type=\"checkbox\" id=\"gx-cycle\">按本地时间自动切换</label>\n  <div id=\"gx-schedule\" class=\"gx-sub\" hidden><div class=\"gx-pair\"><label>白天开始<input id=\"gx-dayStart\" type=\"time\"></label><label>夜晚开始<input id=\"gx-nightStart\" type=\"time\"></label></div><div><label for=\"gx-day\">白天预设</label><select id=\"gx-day\"></select></div><div><label for=\"gx-night\">夜晚预设</label><select id=\"gx-night\"></select></div></div><small id=\"gx-autoNote\" role=\"status\"></small></div></details><details id=\"gx-compare\"><summary>字体对比试读</summary><div class=\"inside\"><label for=\"gx-trial\">试读文字</label><textarea id=\"gx-trial\" rows=\"2\" maxlength=\"500\">山月照归人，灯火可亲。Chapter 12</textarea><div class=\"gx-choice\"><div><label for=\"gx-pick-a\">字体 A</label><select id=\"gx-pick-a\"></select></div><div class=\"gx-line\" id=\"gx-demo-a\"></div><button type=\"button\" id=\"gx-apply-a\" class=\"\">用作全局字体</button></div><div class=\"gx-choice\"><div><label for=\"gx-pick-b\">字体 B</label><select id=\"gx-pick-b\"></select></div><div class=\"gx-line\" id=\"gx-demo-b\"></div><button type=\"button\" id=\"gx-apply-b\" class=\"\">用作全局字体</button></div><div class=\"gx-choice\"><div><label for=\"gx-pick-c\">字体 C</label><select id=\"gx-pick-c\"></select></div><div class=\"gx-line\" id=\"gx-demo-c\"></div><button type=\"button\" id=\"gx-apply-c\" class=\"\">用作全局字体</button></div><small id=\"gx-compareNote\" role=\"status\"></small></div></details><details id=\"gx-appearance\"><summary>面板外观</summary><div class=\"inside\"><div><label for=\"gx-panel\">面板外观</label><select id=\"gx-panel\" data-opt=\"panel\"><option value=\"cream\">奶油白</option><option value=\"dark\">夜松绿</option><option value=\"theme\">跟随酒馆美化</option></select></div></div></details><details id=\"gaga-font-import\"><summary>导入自己的字体 · 支持批量与 ZIP</summary><div id=\"gaga-font-import-area\" class=\"inside\"></div></details>\n<details><summary>启动预缓存</summary><div class=\"inside\"><label for=\"gaga-font-warm\">启动时提前下载</label><select id=\"gaga-font-warm\"></select><small>提前保存一款常用字体，下载完成后可离线切换。</small></div></details>\n</main></div>";
       shadow.querySelector('.puppy-painter').src=new URL('./puppy-painter.png',import.meta.url).href;
       shadow.getElementById('gaga-font-import-area').innerHTML=`
         <label for="gaga-font-url">字体网址或 @import 代码</label>
@@ -2369,7 +2726,8 @@ function sizeRules(root){
       `;
       shadow.prepend(css);
       doc.body.append(dialog);
-      fonts.attach(shadow);
+      if(enabled)fonts.attach(shadow);
+      else panel(shadow,{enabled:false,toggle:togglePlugin});
       shadow.getElementById('dismiss').addEventListener('click',()=>dialog.close());
       dialog.addEventListener('click',event=>{
         if(event.target!==dialog)return;
@@ -2379,7 +2737,7 @@ function sizeRules(root){
       dialog.addEventListener('close',()=>menuEntry?.focus({preventScroll:true}));
     }
     if(!dialog.open)dialog.showModal();
-    fonts.studioOpen();
+    fonts?.studioOpen();
   }
   function start(){
     if(disposed)return;
@@ -2393,8 +2751,7 @@ function sizeRules(root){
     }
     host[singleton]?.dispose();
     host[singleton]={dispose};
-    typography=createTypography(doc);
-    fonts=createFontLibrary(host);
+    restart(enabled);
     menuStyle=doc.createElement('style');
     menuStyle.textContent=`dialog#gaga-font-dialog{position:fixed;inset:0;margin:auto;padding:0;width:min(490px, calc(100vw - 24px));height:fit-content;max-height:92vh;max-height:92dvh;max-width:calc(100vw - 24px);box-sizing:border-box;border:1px solid #bbc4b6;border-radius:19px;overflow:hidden;background:#fcfaf4;color:#202f29;box-shadow:0 16px 48px #1b2c2933;text-align:left}dialog#gaga-font-dialog::backdrop{background:rgba(17,31,27,.48)}dialog#gaga-font-dialog:not([open]){display:none}`;
     doc.head.append(menuStyle);
@@ -2430,7 +2787,12 @@ function sizeRules(root){
       text.textContent='嘎嘎字体 · PuppyType';
       button.append(paw,text);
       button.addEventListener('click',openPanel);
-      settingsEntry.append(button);
+      const toggle=doc.createElement('label');
+      toggle.style.cssText='display:flex;gap:8px;align-items:center;padding:4px';
+      powerBox=doc.createElement('input');powerBox.type='checkbox';powerBox.checked=enabled;
+      powerBox.onchange=()=>togglePlugin(powerBox.checked);
+      toggle.append(powerBox,'启用嘎嘎字体');
+      settingsEntry.append(button,toggle);
       settings.append(settingsEntry);
     }
   }
@@ -2438,7 +2800,7 @@ function sizeRules(root){
     if(disposed)return;
     disposed=true;
     settingsEntry?.remove();
-    fonts?.dispose();
+    fonts?.dispose();typography?.destroy();
     dialog?.remove();
     menuEntry?.remove();
     menuStyle?.remove();

@@ -57,7 +57,7 @@ async function unpack(file,entry,end,signal){
   return result;
 }
 
-export async function readZip(file){
+export async function readZip(file,backup=false){
   const invalid=()=>Error('ZIP 目录损坏或格式不支持');
   const tail=new DataView(await file.slice(Math.max(0,file.size-65557)).arrayBuffer());
   let i=tail.byteLength-22;
@@ -83,9 +83,10 @@ export async function readZip(file){
     const path=decodeName(new Uint8Array(view.buffer,pos+46,len),entry.flags&2048).replaceAll('\\','/');
     pos=next;
     const name=path.split('/').pop();
-    if(!/\.(woff2?|ttf|otf)$/i.test(name) || name.startsWith('._') || path.split('/').includes('__MACOSX'))continue;
+    if(backup ? !/^(?:puppytype\.json|fonts\/\d+\.bin)$/.test(path) :
+       !/\.(woff2?|ttf|otf)$/i.test(name) || name.startsWith('._') || path.split('/').includes('__MACOSX'))continue;
     fonts.push({name,size:entry.size,crc:entry.crc,read:signal=>unpack(file,entry,start,signal)});
   }
-  if(!fonts.length)throw Error('ZIP 中没有支持的字体');
+  if(!fonts.length)throw Error(backup?'不是 PuppyType 完整备份':'ZIP 中没有支持的字体');
   return fonts;
 }
