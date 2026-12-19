@@ -1,3 +1,6 @@
+import {packs} from './word-packs.js';
+export const maxRules=120;
+
 export function panel(root,api){
   const $=id=>root.getElementById('pt-'+id);
   const node=(tag,html='',cls='')=>{const n=document.createElement(tag);n.className=cls;n.innerHTML=html;return n;};
@@ -53,6 +56,11 @@ export function panel(root,api){
   .pt-palette i+i{margin-left:-10px}
   #pt-names-list .pt-rule:last-child{margin-bottom:0}
   .pt-wordlist{font-size:13px;color:var(--gx-muted,#52685f);line-height:1.7}
+  .pt-wordlist mark{background:var(--pt-a);color:var(--gx-on,#fff);border-radius:4px;padding:1px 3px}
+  .pt-kit .pt-browse{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.12fr);gap:6px}
+  .pt-kit .pt-browse>*{min-width:0;padding-inline:8px}
+  .pt-kit .pt-legend{display:flex;align-items:center;justify-content:space-between;gap:6px}
+  .pt-legend button{min-height:30px;padding:2px 9px;font-size:12px}
   .pt-kit{display:grid;gap:9px;grid-template-columns:minmax(0,1fr)}
   .pt-kit .pt-line select{flex:1 1 110px;min-width:0}
   .pt-kit .pt-line button{flex:0 1 auto}
@@ -84,7 +92,10 @@ export function panel(root,api){
     <small>单独设置聊天正文里的称呼和样式。昵称留空时显示原名，不改角色卡或聊天记录。</small>
     <div id="pt-names-list"></div><small>昵称保存在本机预设和备份里，分享码只包含样式。</small>`);
   const words=section('words','关键词美化',`${row('启用关键词美化','keywords')}
-    <div class="pt-kit"><div class="pt-line"><select id="pt-kind" aria-label="内置词组"></select><select id="pt-look" aria-label="样式搭配"></select></div>
+    <div class="pt-kit">
+    <div class="pt-legend"><small id="pt-hits" role="status"></small><button type="button" id="pt-clear-query" hidden>清除筛选</button></div>
+    <div class="pt-browse"><select id="pt-category" aria-label="主题分类"></select><input id="pt-query" type="search" maxlength="48" aria-label="搜索词组或关键词" placeholder="搜词组或关键词"></div>
+    <div class="pt-browse"><select id="pt-kind" aria-label="内置词组"></select><select id="pt-look" aria-label="样式搭配"></select></div>
     <div id="pt-kit-preview"></div><div class="pt-wordlist" id="pt-wordlist"></div>
     <button class="primary" id="pt-adopt">将这组词加入规则</button></div>
     <small>也可自行添加，用逗号或换行分隔。长词优先，同词按顺序匹配。名字请到「名字替换」里设置。</small>
@@ -156,20 +167,6 @@ export function panel(root,api){
     $('level').disabled=$('manual').disabled=!v.guard;
   }
 
-  const packs=[
-    ['心动','喜欢，心动，脸红，心跳，悸动，心上人','他说，{喜欢}一个人，连{心跳}都会泄密。'],
-    ['温柔','温柔，拥抱，晚安，安心，陪伴，牵手','那句{晚安}，像一个{温柔}的{拥抱}。'],
-    ['思念','想念，思念，想你，重逢，故人，归期','信里没有{归期}，只有一句{想你}。'],
-    ['月色','月光，星辰，夜色，月亮，星空，银河','{夜色}很浅，{月光}落在他的肩头。'],
-    ['花时','春风，花瓣，樱花，晚樱，桃花，玫瑰','{春风}拂过，几片{花瓣}落进茶盏。'],
-    ['雨声','细雨，雨声，屋檐，雨夜，雨滴，薄雾','{细雨}落在{屋檐}，{雨声}渐渐轻了。'],
-    ['海边','海风，潮汐，浪花，海岸，日落，灯塔','{日落}以后，{海风}送来远处的歌声。'],
-    ['江湖','江湖，剑光，故人，长安，明月，山河','一别{长安}，又在{江湖}遇见{故人}。'],
-    ['悬疑','危险，警告，秘密，真相，凶手，线索','那条{线索}指向了更{危险}的{秘密}。'],
-    ['奇幻','魔法，精灵，咒语，圣殿，契约，命运','{精灵}低声念出{咒语}，古老的{契约}随之苏醒。'],
-    ['任务','任务，奖励，完成，失败，解锁，成就','{任务}已{完成}，新的{奖励}已{解锁}。'],
-    ['四季','春天，夏天，秋天，冬天，初雪，盛夏','{冬天}的第一封信，随{初雪}一起抵达。']
-  ];
   const looks=[
     ['胭脂','9B3F58','944F84','F2A6B8','aqua',true],
     ['青瓷','21635D','486986','93BCB1','pencil',false],
@@ -192,7 +189,33 @@ export function panel(root,api){
   function choice(select,items){
     select.replaceChildren(...items.map(([label],i)=>new Option(label,String(i))));
   }
-  choice($('kind'),packs);choice($('look'),looks);
+  choice($('look'),looks);
+  const categories=[...new Set(packs.map(p=>p[3]))];
+  const catalog=packs.map(([name,words,,category],i)=>({i,name,category,terms:words.split('，')}));
+  $('category').append(new Option('全部分类',''),...categories.map(c=>new Option(c,c)));
+  function filterPacks(){
+    const category=$('category').value,query=$('query').value.trim();
+    const kind=$('kind'),previous=kind.value;
+    const found=catalog.filter(p=>(!category||p.category===category)&&
+      (!query||p.name.includes(query)||p.terms.some(w=>w.includes(query))));
+    const options=[];
+    for(const c of categories){
+      const items=found.filter(p=>p.category===c);
+      if(!items.length)continue;
+      const group=document.createElement('optgroup');group.label=c;
+      group.append(...items.map(p=>new Option(p.name,String(p.i))));
+      options.push(group);
+    }
+    kind.replaceChildren(...options);
+    const keep=found.some(p=>String(p.i)===previous);
+    if(keep)kind.value=previous;
+    else if(found.length)$('look').value=String(packs[Number(kind.value)][4]);
+    $('clear-query').hidden=!category&&!query;
+    $('hits').textContent=!found.length?'没有匹配的词组，请换个词或清除筛选':
+      !query&&!category?'内置词库 · '+categories.length+' 类 · '+found.length+' 组':'找到 '+found.length+' 组';
+    kind.parentElement.hidden=$('kit-preview').hidden=$('wordlist').hidden=$('adopt').hidden=!found.length;
+    kitDraw();
+  }
   const samples=new Map();
   const visible=el=>api.visible() && el.isConnected && !el.closest('[hidden],details:not([open])');
   function paper(id,box,shuffle,accept,cancel){
@@ -252,12 +275,22 @@ export function panel(root,api){
     if(!visible($('kit-preview')))return;
     const index=Number($('kind').value),j=Number($('look').value);
     const [,terms,phrase]=packs[index];
-    $('wordlist').textContent=terms.replaceAll('，',' · ');
+    const query=$('query').value.trim();
+    const list=$('wordlist');list.replaceChildren();
+    catalog[index].terms.forEach((term,i)=>{
+      if(i)list.append(' · ');
+      if(query&&term.includes(query)){
+        const mark=node('mark');mark.textContent=term;list.append(mark);
+      }else list.append(term);
+    });
     $('adopt').textContent=api.options().rules.some(r=>r.words===terms)?'将搭配应用到已有词组':'将这组词加入规则';
     kit.render({...api.makeRule(),...look(j)},phrase.split(/[{}]/),'试读 · '+looks[j][0]);
   }
-  $('kind').onchange=()=>{$('look').value=String([0,8,2,7,9,1,5,3,6,2,4,1][Number($('kind').value)]);kitDraw();};
+  $('kind').onchange=()=>{$('look').value=String(packs[Number($('kind').value)][4]);kitDraw();};
+  $('category').onchange=$('query').oninput=filterPacks;
+  $('clear-query').onclick=()=>{$('category').value='';$('query').value='';filterPacks();};
   $('look').onchange=kitDraw;
+  filterPacks();
   function preview(){
     kitDraw();
     for(const item of samples.values())item.draw();
@@ -365,14 +398,27 @@ export function panel(root,api){
       drawSample();
     }
     for(const k of ['char','user'])editor(options.names[k]);
-    list.forEach(editor);
+    list.forEach((r,i)=>{
+      if(i===open)return editor(r,i);
+      // Defer font lists, controls and previews until the rule is opened.
+      const stub=node('details','<summary></summary>','pt-rule');
+      stub.firstChild.textContent=(r.enabled?'':'已停用 · ')+(r.words.trim().slice(0,32)||'新规则');
+      stub.ontoggle=()=>{
+        if(!stub.open||!stub.isConnected)return;
+        editor(r,i);
+        const full=el.lastElementChild;
+        full.open=true;stub.replaceWith(full);
+        full.firstElementChild.focus({preventScroll:true});
+      };
+      el.append(stub);
+    });
     kitDraw();
   }
   function addRule(preset){
     const list=api.options().rules;
-    if(list.length>=50)return api.tell('最多保存 50 条关键词规则');
     const r=api.makeRule();
     if(preset){
+      if(!$('kind').value)return;
       Object.assign(r,look(Number($('look').value)),{words:packs[Number($('kind').value)][1]});
       const old=list.findIndex(item=>item.words===r.words);
       if(old!==-1){
@@ -382,6 +428,7 @@ export function panel(root,api){
         api.tell('已更新搭配，原有字体和字号已保留。');return;
       }
     }
+    if(list.length>=maxRules)return api.tell('最多保存 '+maxRules+' 条关键词规则');
     list.push(r);api.set('rules',list,true);rules(list.length-1);
     const d=$('rules').lastElementChild;
     if(!preset)d.querySelector('textarea').focus({preventScroll:true});

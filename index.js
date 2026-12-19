@@ -1,6 +1,6 @@
 import {keywordEngine,fineDecor,speakerNames} from './details.js';
 import {gallery} from './gallery.js';
-import {panel} from './panel.js';
+import {panel,maxRules} from './panel.js';
 
 (function entryPoint(){
   'use strict';
@@ -1072,7 +1072,7 @@ import {panel} from './panel.js';
         }
         return r;
       };
-      for(const x of (Array.isArray(raw?.rules)?raw.rules:[]).slice(0,50)){
+      for(const x of (Array.isArray(raw?.rules)?raw.rules:[]).slice(0,maxRules)){
         if(typeof x?.words!=='string')continue;
         v.rules.push(cleanRule(x,{...makeRule(),words:x.words.slice(0,600),enabled:x.enabled!==false}));
       }
@@ -1628,7 +1628,7 @@ import {panel} from './panel.js';
     }
     function decodeCode(input){
       const code=input.replace(/\s/g,'');
-      if(!code.startsWith('GAGA1-')||code.length>100000)throw Error('请粘贴完整的嘎嘎字体分享码。');
+      if(!code.startsWith('GAGA1-')||code.length>750000)throw Error('请粘贴完整的嘎嘎字体分享码。');
       let obj;
       try{obj=JSON.parse(new TextDecoder().decode(Uint8Array.from(win.atob(code.slice(6)),c=>c.charCodeAt(0))));}catch(_){throw Error('分享码不完整或格式错误');}
       if(obj?.v!==1||!obj.data?.extras)throw Error('分享码版本不匹配');
