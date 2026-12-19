@@ -41,6 +41,22 @@ export function panel(root,api){
   .pt-rule{margin-bottom:9px}.pt-rule label{font-size:13px}.sheet .pt-rule input[type=color]{min-width:32px;height:36px;padding:2px;width:100%}
   .pt-rule summary{font-size:14px;overflow-wrap:anywhere;padding:5px}
   .pt-rule select,.pt-rule input,.pt-rule textarea{font-size:14px}
+  .pt-paper{background:var(--pt-s);border:1px solid var(--pt-l);padding:12px 14px;border-radius:12px;overflow-wrap:anywhere}
+  .pt-paper .pt-line{justify-content:space-between;gap:8px}
+  .sheet .pt-paper .pt-line small,.sheet .pt-paper>small{color:inherit;text-align:left;white-space:normal;font-size:12px}
+  .pt-paper .pt-line button{font-size:12px;min-height:30px;padding:3px 9px;flex:none}
+  .pt-paper p{margin:7px 0 2px;font-size:17px;line-height:2;max-height:6em;overflow:auto;padding-bottom:3px}
+  .pt-paper [data-hit]{box-decoration-break:clone;-webkit-box-decoration-break:clone}
+  .pt-rule .pt-paper{position:sticky;top:-1px;z-index:1}
+  .pt-palette{display:flex;gap:6px;align-items:center}
+  .pt-palette i{width:12px;height:12px;border-radius:50%;border:1px solid #8883}
+  .pt-palette i+i{margin-left:-10px}
+  #pt-names-list .pt-rule:last-child{margin-bottom:0}
+  .pt-wordlist{font-size:13px;color:var(--gx-muted,#52685f);line-height:1.7}
+  .pt-kit{display:grid;gap:9px;grid-template-columns:minmax(0,1fr)}
+  .pt-kit .pt-line select{flex:1 1 110px;min-width:0}
+  .pt-kit .pt-line button{flex:0 1 auto}
+  .pt-rule select{min-width:0}
   .sheet .pt-rule .inside{padding-bottom:0}.sheet .pt-reset{font-size:13px;min-height:32px;border:0;background:transparent;color:var(--pt-a);justify-self:end;padding:3px 0}
   .sheet .pt-block output{float:right;color:var(--pt-a)}
   .sheet main{overscroll-behavior:contain;min-height:0}.sheet .pt-rule option{color:inherit}
@@ -64,8 +80,14 @@ export function panel(root,api){
     <div class="pt-line" id="pt-manage">${button('star','收藏')}${button('unstar','取消收藏')}${button('group','加入分组')}${button('ungroup','移出分组')}${button('delete','删除')}</div>
     ${button('delete-group','删除当前分组')}<small id="pt-lib-msg" role="status"></small>
     <div id="pt-cards"></div><div class="pt-line">${button('prev','上一页')}<small id="pt-pages"></small>${button('next','下一页')}</div>`);
+  const names=section('names','名字替换',`
+    <small>单独设置聊天正文里的称呼和样式。昵称留空时显示原名，不改角色卡或聊天记录。</small>
+    <div id="pt-names-list"></div><small>昵称保存在本机预设和备份里，分享码只包含样式。</small>`);
   const words=section('words','关键词美化',`${row('启用关键词美化','keywords')}
-    <small>用逗号或换行分隔。{{user}} 和 {{char}} 会替换为当前名字。较长的词优先，同词按规则顺序匹配。</small>
+    <div class="pt-kit"><div class="pt-line"><select id="pt-kind" aria-label="内置词组"></select><select id="pt-look" aria-label="样式搭配"></select></div>
+    <div id="pt-kit-preview"></div><div class="pt-wordlist" id="pt-wordlist"></div>
+    <button class="primary" id="pt-adopt">将这组词加入规则</button></div>
+    <small>也可自行添加，用逗号或换行分隔。长词优先，同词按顺序匹配。名字请到「名字替换」里设置。</small>
     <div id="pt-rules"></div>${button('add','＋ 新建规则')}`);
   const focus=section('reader','专属阅读模式',`
     ${row('开启阅读模式','reading')}
@@ -87,7 +109,7 @@ export function panel(root,api){
   const groups=[
     ['字体',[gallery,imports,mix,compare,warm]],
     ['排版',[type,focus]],
-    ['美化',[color,quotes,words,roles,effects]],
+    ['美化',[color,quotes,names,words,roles,effects]],
     ['预设',[presets,automatic]],
     ['设置',[appearance,backup]]
   ];
@@ -99,13 +121,13 @@ export function panel(root,api){
     controls.forEach(el=>{if(!el.dataset.ptWas)el.dataset.ptWas=el.style.display||'default';el.style.display=i===0?'':'none';});
     proof.hidden=i>2;
     if(i!==0){gallery.open=false;compare.open=false;api.hideGallery();}
+    preview();
     if(i>0&&i<4&&!groups[i][1].some(n=>n.open))groups[i][1][0].open=true;
     main.scrollTop=0;
   }
   groups.forEach(([name],i)=>{const el=node('button',name);el.type='button';el.onclick=()=>tab(i);nav.append(el);});
-  tab(0);
   root.getElementById('gx-compareNow').addEventListener('click',()=>{compare.open=true;});
-  for(const [key,el] of Object.entries({type,focus,color,quotes,words,roles,effects,mix,appearance})){
+  for(const [key,el] of Object.entries({type,focus,color,quotes,names,words,roles,effects,mix,appearance})){
     const reset=node('button','恢复本项默认','pt-reset');reset.type='button';reset.onclick=()=>api.reset(key);
     el.querySelector('.inside').append(reset);
   }
@@ -133,37 +155,199 @@ export function panel(root,api){
     $('focus').setAttribute('aria-pressed',String(v.reading));
     $('level').disabled=$('manual').disabled=!v.guard;
   }
+
+  const packs=[
+    ['心动','喜欢，心动，脸红，心跳，悸动，心上人','他说，{喜欢}一个人，连{心跳}都会泄密。'],
+    ['温柔','温柔，拥抱，晚安，安心，陪伴，牵手','那句{晚安}，像一个{温柔}的{拥抱}。'],
+    ['思念','想念，思念，想你，重逢，故人，归期','信里没有{归期}，只有一句{想你}。'],
+    ['月色','月光，星辰，夜色，月亮，星空，银河','{夜色}很浅，{月光}落在他的肩头。'],
+    ['花时','春风，花瓣，樱花，晚樱，桃花，玫瑰','{春风}拂过，几片{花瓣}落进茶盏。'],
+    ['雨声','细雨，雨声，屋檐，雨夜，雨滴，薄雾','{细雨}落在{屋檐}，{雨声}渐渐轻了。'],
+    ['海边','海风，潮汐，浪花，海岸，日落，灯塔','{日落}以后，{海风}送来远处的歌声。'],
+    ['江湖','江湖，剑光，故人，长安，明月，山河','一别{长安}，又在{江湖}遇见{故人}。'],
+    ['悬疑','危险，警告，秘密，真相，凶手，线索','那条{线索}指向了更{危险}的{秘密}。'],
+    ['奇幻','魔法，精灵，咒语，圣殿，契约，命运','{精灵}低声念出{咒语}，古老的{契约}随之苏醒。'],
+    ['任务','任务，奖励，完成，失败，解锁，成就','{任务}已{完成}，新的{奖励}已{解锁}。'],
+    ['四季','春天，夏天，秋天，冬天，初雪，盛夏','{冬天}的第一封信，随{初雪}一起抵达。']
+  ];
+  const looks=[
+    ['胭脂','9B3F58','944F84','F2A6B8','aqua',true],
+    ['青瓷','21635D','486986','93BCB1','pencil',false],
+    ['暮紫','714986','A24664','D0ACDF','spark',false],
+    ['松烟','385E48','76642B','B3C6A5','sketch',false],
+    ['琥珀','814B20','97462C','E9BB72','tape',true],
+    ['海盐','265C85','23656B','8FC3E4','weave',false],
+    ['朱砂','9D3535','AE542C','EEA58B','dashlong',false],
+    ['墨蓝','334C78','715784','B2BCDB','bleed',false],
+    ['豆沙','874851','A4596D','E9BEB3','none',true],
+    ['藤花','695485','865076','C5B0DD','lace',false]
+  ];
+  function look(i){
+    const [,a,b,c,style,tint]=looks[i];
+    const bg=api.samplePaper();
+    const from=api.pairColor('#'+a,bg),to=api.pairColor('#'+b,bg);
+    return {from,to,fill:'#'+c,line:to,style,tint,mode:i%3===0||i===8?'solid':'gradient'};
+  }
+  const roll=i=>(i+1+Math.floor(Math.random()*(looks.length-1)))%looks.length;
+  function choice(select,items){
+    select.replaceChildren(...items.map(([label],i)=>new Option(label,String(i))));
+  }
+  choice($('kind'),packs);choice($('look'),looks);
+  const samples=new Map();
+  const visible=el=>api.visible() && el.isConnected && !el.closest('[hidden],details:not([open])');
+  function paper(id,box,shuffle,accept,cancel){
+    const n=node('div','<div class="pt-line"><small class="pt-palette"></small><button type="button">随机搭配</button></div><p></p>','pt-paper');
+    n.id='pt-proof-'+id;
+    const caption=n.querySelector('small'),text=n.querySelector('p'),style=node('style');
+    n.querySelector('button').onclick=shuffle;
+    const actions=node('div','<button type="button">取消</button><button type="button" class="primary">应用搭配</button>','pt-line');
+    actions.firstChild.onclick=cancel;actions.lastChild.onclick=accept;actions.hidden=true;
+    const hint=node('small');n.append(actions,hint,style);box.append(n);
+    let using='',epoch=0,latest;
+    function release(){
+      if(using)api.freeProof(id);
+      using='';epoch++;
+    }
+    function render(rule,parts,title,draft=false){
+      if(!visible(n)){release();return;}
+      latest=rule;
+      const bg=api.samplePaper();
+      n.style.backgroundColor=bg||'';
+      n.style.color=bg?contrastInk(bg):'';
+      caption.replaceChildren();
+      for(const c of [rule.from,rule.to]){
+        const dot=node('i');dot.style.background=c;caption.append(dot);
+      }
+      caption.append(title);
+      text.replaceChildren(...parts.map((part,i)=>{
+        if(i%2===0)return part;
+        const hit=node('span');hit.dataset.hit='';hit.textContent=part;return hit;
+      }));
+      actions.hidden=!draft;
+      if(using!==rule.font){
+        release();using=rule.font;
+        hint.textContent='';
+        if(using){
+          const serial=epoch;
+          hint.textContent='试读字体加载中…';
+          api.proofFont(id,using).then(()=>{
+            if(serial!==epoch||!visible(n))return;
+            const css=api.previewCss(id,latest);
+            style.textContent=css;
+            hint.textContent=css.includes('font-family:')?'':'未能载入所选字体，暂用全局字体。';
+          });
+        }
+      }
+      style.textContent=api.previewCss(id,rule);
+    }
+    return {render,release};
+  }
+  function contrastInk(bg){
+    return parseInt(bg.slice(1,3),16)*.299+parseInt(bg.slice(3,5),16)*.587+parseInt(bg.slice(5,7),16)*.114>140?'#27362f':'#f0ece3';
+  }
+  const kit=paper('kit',$('kit-preview'),()=>{
+    $('look').value=String(roll(Number($('look').value)));kitDraw();
+  });
+  function kitDraw(){
+    if(!visible($('kit-preview')))return;
+    const index=Number($('kind').value),j=Number($('look').value);
+    const [,terms,phrase]=packs[index];
+    $('wordlist').textContent=terms.replaceAll('，',' · ');
+    $('adopt').textContent=api.options().rules.some(r=>r.words===terms)?'将搭配应用到已有词组':'将这组词加入规则';
+    kit.render({...api.makeRule(),...look(j)},phrase.split(/[{}]/),'试读 · '+looks[j][0]);
+  }
+  $('kind').onchange=()=>{$('look').value=String([0,8,2,7,9,1,5,3,6,2,4,1][Number($('kind').value)]);kitDraw();};
+  $('look').onchange=kitDraw;
+  function preview(){
+    kitDraw();
+    for(const item of samples.values())item.draw();
+  }
+  for(const section of [words,names])section.addEventListener('toggle',preview);
   function rules(open=-1){
-    const el=$('rules');el.replaceChildren();
-    const list=api.options().rules;
-    list.forEach((r,i)=>{
+    for(const item of samples.values())item.release();
+    samples.clear();
+    const options=api.options(),list=options.rules;
+    const el=$('rules'),people=$('names-list');
+    el.replaceChildren();people.replaceChildren();
+    function editor(r,i){
+      const speaker=r.speaker;
+      const id=speaker||'r'+i;
       const d=node('details','<summary></summary><div class="inside"></div>','pt-rule');
       const box=d.lastElementChild,title=d.firstElementChild;
-      d.open=i===open;
-      const caption=()=>{title.textContent=(r.enabled?'':'已停用 · ')+(r.words.trim().slice(0,32)||'新规则');};
-      caption();
+      (speaker?people:el).append(d);
+      const controls={};
+      let draft=null,lookId=0;
+      const save=()=>api.set(speaker?'names':'rules',speaker?options.names:list,true);
+      const proof=paper(id,box,()=>{
+        for(let n=0;n<looks.length;n++){lookId=roll(lookId);if(look(lookId).from!==r.from)break;}
+        draft=look(lookId);drawSample();
+      },()=>{
+        if(!draft)return;
+        Object.assign(r,draft);
+        for(const k of Object.keys(draft)){
+          if(k==='tint')controls[k].checked=r[k];else controls[k].value=r[k];
+        }
+        draft=null;save();drawSample();
+      },()=>{draft=null;drawSample();});
+      function drawSample(){
+        const actual=api.speakerNames();
+        const person=speaker==='char'?'角色 · Char':'我 · User';
+        const orig=actual[speaker]||'';
+        const nickname=speaker?(controls.nickname?.value??r.nickname).trim():'';
+        const value=controls.words?.value??r.words;
+        const label=speaker?person+(orig?' · '+orig:'')+(nickname?' → '+nickname:''):(value.trim().slice(0,32)||'新规则');
+        title.textContent=(r.enabled?'':'已停用 · ')+label;
+        if(!d.open||!visible(d)){proof.release();return;}
+        const current={...r,...draft};
+        if(!draft){
+          for(const k of ['from','to','fill','line'])if(controls[k])current[k]=controls[k].value;
+          if(controls.size?.value)current.size=Math.max(60,Math.min(200,Number(controls.size.value)||100));
+        }
+        let parts;
+        if(speaker){
+          parts=['“',nickname||orig||(speaker==='char'?'角色名':'我的名字'),'，明天见。”'];
+        }else{
+          const hits=value.split(/[,，、\n]+/).map(s=>s.trim().replace(/\{\{(char|user)\}\}/gi,(_,k)=>actual[k.toLowerCase()]||k)).filter(Boolean);
+          const pack=packs.find(p=>p[1]===value);
+          parts=pack?pack[2].split(/[{}]/):hits.length>1?['关于',hits[0],'，也关于',hits[1],'。']:['纸页上写着「',hits[0]||'关键词','」。'];
+        }
+        proof.render(current,parts,draft?'待应用 · '+looks[lookId][0]:'效果预览',!!draft);
+      }
+      samples.set(id,{draw:drawSample,release:proof.release});
+      d.addEventListener('toggle',drawSample);
       function control(k,label,type,choices,container=box){
         const wrap=node('label');wrap.textContent=label;
         const input=node(type==='textarea'||type==='select'?type:'input');
         if(input.tagName==='INPUT')input.type=type;
-        if(type==='textarea'){input.maxLength=600;input.rows=2;input.placeholder='喜欢，爱，{{char}}';}
+        if(type==='textarea'){input.maxLength=600;input.rows=2;input.placeholder='喜欢，心动，想念';}
+        if(k==='nickname'){input.maxLength=64;input.placeholder='留空使用原名';}
         if(type==='checkbox'){wrap.className='pt-check';input.checked=r[k];wrap.prepend(input);}
         else{
           if(type==='select')input.append(...choices.map(([v,l])=>new Option(l,v)));
           if(type==='number'){input.min=60;input.max=200;}
           input.value=String(r[k]);wrap.append(input);
         }
-        input.dataset.ptField=k;
+        controls[k]=input;input.dataset.ptField=k;
+        if(['textarea','text','number','color'].includes(type))input.oninput=()=>{
+          if(type==='color')draft=null;
+          drawSample();
+        };
         input.onchange=()=>{
+          if(['from','to','fill','line','mode','tint','style'].includes(k))draft=null;
           r[k]=type==='checkbox'?input.checked:type==='number'?Math.min(200,Math.max(60,Number(input.value)||100)):input.value;
           if(type==='number')input.value=r[k];
-          caption();api.set('rules',list,true);
+          if(k==='nickname')r[k]=input.value=r[k].trim();
+          save();drawSample();
         };
         container.append(wrap);
       }
-      control('enabled','启用此规则','checkbox');
-      control('words','关键词','textarea');
-      control('scope','生效范围','select',[['all','全部'],['user','仅我'],['char','仅角色']]);
+      control('enabled',speaker?'启用名字替换与美化':'启用此规则','checkbox');
+      if(speaker){
+        control('nickname','显示昵称（选填）','text');
+      }else{
+        control('words','关键词','textarea');
+        control('scope','生效范围','select',[['all','全部'],['user','仅我'],['char','仅角色']]);
+      }
       control('font','字体','select',[['','跟随正文'],...api.entries().map(e=>[e.id,e.name])]);
       const pair=node('div','','pt-line');box.append(pair);
       control('size','字号 %','number',null,pair);
@@ -173,17 +357,41 @@ export function panel(root,api){
       for(const [key,name] of [['from','起始色'],['to','结束色'],['fill','底色'],['line','装饰色']])control(key,name,'color',null,colors);
       control('tint','淡色底纹','checkbox');
       control('style','装饰','select',Array.from(root.getElementById('gaga-font-decor-style').options,o=>[o.value,o.value==='none'?'无装饰':o.textContent]));
-      const remove=node('button','移除此规则');remove.onclick=()=>{list.splice(i,1);api.set('rules',list,true);rules();};
-      box.append(remove);
-      el.append(d);
-    });
+      if(!speaker){
+        const remove=node('button','移除此规则');remove.onclick=()=>{list.splice(i,1);save();rules();};
+        box.append(remove);
+      }
+      d.open=!speaker&&i===open;
+      drawSample();
+    }
+    for(const k of ['char','user'])editor(options.names[k]);
+    list.forEach(editor);
+    kitDraw();
   }
-  $('add').onclick=()=>{
+  function addRule(preset){
     const list=api.options().rules;
     if(list.length>=50)return api.tell('最多保存 50 条关键词规则');
-    list.push(api.makeRule());api.set('rules',list,true);rules(list.length-1);
-    $('rules').lastElementChild.querySelector('textarea').focus();
-  };
-  draw();rules();
-  return {draw,rules,tab};
+    const r=api.makeRule();
+    if(preset){
+      Object.assign(r,look(Number($('look').value)),{words:packs[Number($('kind').value)][1]});
+      const old=list.findIndex(item=>item.words===r.words);
+      if(old!==-1){
+        Object.assign(list[old],look(Number($('look').value)));
+        api.set('rules',list,true);rules(old);
+        $('rules').children[old].scrollIntoView({block:'start'});
+        api.tell('已更新搭配，原有字体和字号已保留。');return;
+      }
+    }
+    list.push(r);api.set('rules',list,true);rules(list.length-1);
+    const d=$('rules').lastElementChild;
+    if(!preset)d.querySelector('textarea').focus({preventScroll:true});
+    d.scrollIntoView({block:'start'});
+    if(!api.options().keywords)api.tell('规则已保存，开启「关键词美化」后会应用到聊天。');
+  }
+  $('add').onclick=()=>addRule(false);
+  $('adopt').onclick=()=>addRule(true);
+  draw();rules();tab(0);
+  return {draw,rules,tab,preview};
+
+
 }

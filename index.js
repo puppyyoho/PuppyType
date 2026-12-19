@@ -1,4 +1,4 @@
-import {keywordEngine,fineDecor} from './details.js';
+import {keywordEngine,fineDecor,speakerNames} from './details.js';
 import {gallery} from './gallery.js';
 import {panel} from './panel.js';
 
@@ -550,7 +550,7 @@ import {panel} from './panel.js';
     function publish(next,note){
       wallNote=note;
       if(JSON.stringify(next)!==JSON.stringify(palette)){
-        palette=next;applyInks();applyReading();paintStudio();redrawGradient?.();
+        palette=next;applyInks();applyReading();paintStudio();redrawGradient?.();panelUI?.preview();
       }
       redrawInk?.();
     }
@@ -1051,25 +1051,38 @@ import {panel} from './panel.js';
     }
 
     const pt=id=>ui?.getElementById('pt-'+id);
-    const initialPlus={reading:false,size:19,line:2,para:.8,inset:12,soft:true,dim:true,simple:true,
-      guard:false,level:4.5,manual:false,keywords:false,rules:[]};
     const makeRule=()=>({words:'',enabled:true,scope:'all',font:'',size:100,weight:'',mode:'solid',from:'#985264',to:'#6a658f',fill:'#edb7c7',line:'#b57582',tint:false,style:'none'});
+    const nameDefaults=speaker=>({...makeRule(),speaker,words:'{{'+speaker+'}}',nickname:'',enabled:false,
+      ...(speaker==='char'?{mode:'gradient',from:'#396658',to:'#526395',line:'#699888'}:{})});
+    const initialPlus={reading:false,size:19,line:2,para:.8,inset:12,soft:true,dim:true,simple:true,
+      guard:false,level:4.5,manual:false,keywords:false,rules:[],names:{char:nameDefaults('char'),user:nameDefaults('user')}};
+    const allRules=options=>[...Object.values(options.names),...options.rules];
     function sanitizePlus(raw={}){
       const v=clone(initialPlus);
       for(const key of Object.keys(v))if(typeof v[key]==='boolean' && typeof raw?.[key]==='boolean')v[key]=raw[key];
       for(const [k,a,b] of [['size',12,36],['line',1.2,3],['para',0,2.5],['inset',0,64]])if(Number.isFinite(raw?.[k]))v[k]=clamp(raw[k],a,b);
       if([3,4.5,7].includes(raw?.level))v.level=raw.level;
-      for(const x of (Array.isArray(raw?.rules)?raw.rules:[]).slice(0,50)){
-        if(typeof x?.words!=='string')continue;
-        const r=makeRule();
-        r.words=x.words.slice(0,600);r.enabled=x.enabled!==false;r.tint=x.tint===true;
+      const cleanRule=(x,r)=>{
+        r.tint=x.tint===true;
         r.font=byId(x.font)?x.font:'';
         if(Number.isFinite(x.size))r.size=clamp(x.size,60,200);
         for(const k of ['from','to','fill','line'])if(isHex(x[k]))r[k]=x[k];
         for(const [k,values] of Object.entries({weight:weights.map(pair=>pair[0]),scope:['all','user','char'],mode:['keep','solid','gradient'],style:styles})){
           if(values.includes(x[k]))r[k]=x[k];
         }
-        v.rules.push(r);
+        return r;
+      };
+      for(const x of (Array.isArray(raw?.rules)?raw.rules:[]).slice(0,50)){
+        if(typeof x?.words!=='string')continue;
+        v.rules.push(cleanRule(x,{...makeRule(),words:x.words.slice(0,600),enabled:x.enabled!==false}));
+      }
+      for(const speaker of ['char','user']){
+        const x=raw?.names?.[speaker];
+        if(!x||typeof x!=='object')continue;
+        const r=cleanRule(x,v.names[speaker]);
+        r.enabled=x.enabled===true;
+        r.nickname=typeof x.nickname==='string'?x.nickname.trim().slice(0,64):'';
+        r.scope='all';
       }
       return v;
     }
@@ -1082,8 +1095,11 @@ import {panel} from './panel.js';
       wordFonts.add(id);void loadExtra('word-'+id,id);
     });
     const simple=()=>plus.reading&&plus.simple;
+    function activeWords(){
+      return simple()?[]:[...Object.values(plus.names).filter(r=>r.enabled),...(plus.keywords?plus.rules:[])];
+    }
     function syncWords(){
-      const list=plus.keywords&&!simple()?plus.rules:[];
+      const list=activeWords();
       for(const id of wordFonts)if(!list.some(r=>r.enabled&&r.font===id)){
         discard('word-'+id);wordFonts.delete(id);
       }
@@ -1107,8 +1123,9 @@ import {panel} from './panel.js';
       if(plus.guard||plus.reading)for(const k of ['userInk','charInk','userQInk','charQInk','bodyFrom','bodyTo','italicFrom','italicTo','boldFrom','boldTo'])x[k]=protectColor(x[k],true);
       return x;
     }
+    const paintedRule=(r,asset)=>({...r,alias:asset?.ready?asset.name:'',from:protectColor(r.from,true),to:protectColor(r.to,true)});
     function runtime(){
-      const rules=plus.keywords&&!simple()?plus.rules.map(r=>({...r,alias:extraFonts.get('word-'+r.font)?.ready?extraFonts.get('word-'+r.font).name:'',from:protectColor(r.from,true),to:protectColor(r.to,true)})):[];
+      const rules=activeWords().map(r=>paintedRule(r,extraFonts.get('word-'+r.font)));
       return {dim:plus.reading&&plus.dim,rules};
     }
     function tell(text){
@@ -1174,7 +1191,7 @@ import {panel} from './panel.js';
         p.autoOn=false;p.source='page';
         for(const k of Object.keys(inkDefaults))p.inks[k]={enabled:false,value:inkDefaults[k]};
       }
-      const fields={color:['guard','level','manual'],words:['keywords','rules'],focus:['reading','size','line','para','inset','soft','dim','simple']};
+      const fields={color:['guard','level','manual'],names:['names'],words:['keywords','rules'],focus:['reading','size','line','para','inset','soft','dim','simple']};
       for(const k of fields[key]||[])p.plus[k]=clone(initialPlus[k]);
       await applySnapshot(p,'本项默认值');remember();tell('本项已重置，可撤销');
     }
@@ -1186,7 +1203,7 @@ import {panel} from './panel.js';
       for(const id of ids){
         stars.delete(id);
         for(const k of Object.keys(ranges))if(extras[k]===id)extras[k]='';
-        for(const r of plus.rules)if(r.font===id)r.font='';
+        for(const r of allRules(plus))if(r.font===id)r.font='';
         for(const [key,a] of extraFonts)if(a.id===id)discard(key);
       }
       recent=recent.filter(byId);
@@ -1203,9 +1220,18 @@ import {panel} from './panel.js';
       render();
       for(const item of del)if(item.kind==='file')await fileStore('delete',item.id);
     }
+    let previewPage=null;
     function extraPanel(){
       const entries=()=>[...builtins,...state.entries];
-      panelUI=panel(ui,{enabled:true,toggle:togglePlugin,reset,history,tell,makeRule,set:setPlus,options:()=>plus,entries,hideGallery:()=>library?.close()});
+      panelUI=panel(ui,{enabled:true,toggle:togglePlugin,reset,history,tell,makeRule,set:setPlus,options:()=>plus,entries,hideGallery:()=>library?.close(),
+        speakerNames:()=>speakerNames(win.SillyTavern?.getContext?.()),
+        samplePaper:()=>needsPalette()&&palette?palette.bg:(previewPage??=readPage()).bg,
+        pairColor:(color,bg)=>hex(readable(parseColor(color),parseColor(bg),4.5)),
+        visible:()=>!!dialog?.open,
+        previewCss:(id,r)=>typography.wordPreview(id,paintedRule(r,extraFonts.get('proof-'+id))),
+        freeProof:id=>discard('proof-'+id),
+        proofFont:(id,font)=>loadExtra('proof-'+id,font)
+      });
       library=gallery(ui,{
         entries,stars,groups:()=>groups,recent:()=>recent,persist,active:()=>activeId,status:()=>status,visible:()=>dialog.open,
         star(ids,on){for(const id of ids)on?stars.add(id):stars.delete(id);persist();shownPicker=null;render();},
@@ -1333,7 +1359,7 @@ import {panel} from './panel.js';
       previewSurface();
       const faces=[],mix=[],demo={};
       for(const [key,a] of extraFonts){
-        if(!a.ready||key.startsWith('tile'))continue;
+        if(!a.ready||key.startsWith('tile')||key.startsWith('proof-'))continue;
         faces.push(...a.faces);
         if(ranges[key])mix.push(a.name);else if(!key.startsWith('word-'))demo[key]=a.name;
       }
@@ -1350,11 +1376,11 @@ import {panel} from './panel.js';
     }
     async function loadExtra(key,id){
       if(extraFonts.get(key)?.id===id)return;
-      const tile=key.startsWith('tile');
+      const tile=key.startsWith('tile')||key.startsWith('proof-');
       const extraFacesChanged=extraFonts.has(key);
       discard(key);
       const entry=byId(id);
-      if(!entry){if(id||extraFacesChanged)paintStudio();return;}
+      if(!entry){if(!tile&&(id||extraFacesChanged))paintStudio();return;}
       const asset={id,job:new win.AbortController(),name:'GagaAux'+(++serial),faces:[],urls:[]};
       extraFonts.set(key,asset);
       if(!tile)paintStudio();
@@ -1371,7 +1397,7 @@ import {panel} from './panel.js';
           if(!specs)throw Error('找不到该字体');
         }
         if(signal.aborted)return;
-        if(tile){
+        if(key.startsWith('tile')){
           const sample=pt('sample')?.value||'山月照归人 Aa 123';
           const points=Array.from(sample,c=>c.codePointAt(0));
           specs=specs.filter(s=>!s.desc.unicodeRange||s.desc.unicodeRange.split(',').some(range=>{
@@ -1553,7 +1579,7 @@ import {panel} from './panel.js';
     function checkRole(){
       if(closed)return;
       win.clearTimeout(roleTimer);
-      roleTimer=win.setTimeout(()=>{connectChat();evaluate();syncWords();},180);
+      roleTimer=win.setTimeout(()=>{connectChat();evaluate();syncWords();panelUI?.preview();},180);
     }
     function connectChat(){
       if(detachChat)return;
@@ -1590,7 +1616,8 @@ import {panel} from './panel.js';
     }
     function shareCode(){
       const data=snapshot(),refs={};
-      for(const id of [data.active,data.quoteId,...Object.keys(ranges).map(key=>data.extras[key]),...data.plus.rules.map(r=>r.font)]){
+      for(const r of Object.values(data.plus.names))r.nickname='';
+      for(const id of [data.active,data.quoteId,...Object.keys(ranges).map(key=>data.extras[key]),...allRules(data.plus).map(r=>r.font)]){
         const e=byId(id);
         if(e&&e.kind!=='builtin')refs[id]={family:e.family,name:e.name};
       }
@@ -1617,6 +1644,10 @@ import {panel} from './panel.js';
       data.active=resolve(data.active);data.quoteId=resolve(data.quoteId);
       for(const key of Object.keys(ranges))data.extras[key]=resolve(data.extras[key]);
       if(Array.isArray(data.plus?.rules))for(const r of data.plus.rules)r.font=resolve(r.font);
+      for(const k of ['user','char']){
+        const r=data.plus?.names?.[k];
+        if(r && typeof r==='object'){r.font=resolve(r.font);r.nickname='';}
+      }
       return {data:sanitize(data),missing:[...missing]};
     }
     function drawExtras(){
@@ -1742,11 +1773,12 @@ import {panel} from './panel.js';
           persist();evaluate(true);
         },'change');
       }
-      dialog.addEventListener('close',()=>{themeWatch?.disconnect();closeTrials();});
+      dialog.addEventListener('close',()=>{previewPage=null;themeWatch?.disconnect();closeTrials();panelUI?.preview();});
     }
     function studioOpen(){
       typography.attach(shadow);watchTheme();connectChat();evaluate();previewSurface();
       if(pt("gallery").open)library?.refresh();
+      panelUI?.preview();
       if(current && !travel)remember();
       if(gx('compare').open)runTrials();
     }
@@ -2131,7 +2163,7 @@ import {panel} from './panel.js';
         refreshChoices(group);
         shownPicker=picker; shownEntries=state.entries;
         library?.changed();
-        if(panelUI&&plus.rules.length)panelUI.rules();
+        if(panelUI)panelUI.rules();
       }
       field('weight').value=state.weight;
       picker.value=choice;
@@ -2516,7 +2548,12 @@ function decorate(d,selector,rule=null){
   let css=runtimePrefs.dim?'#chat .mes :is(.timestamp,.mesIDDisplay,.tokenCounterDisplay,.mes_timer,.mes_tokens,.mes_time)'+rank+'{opacity:.38!important}':'';
   runtimePrefs.rules.forEach((r,i)=>{
     if(!r.enabled||!r.words.trim())return;
-    const sel='#chat span[data-pt-word="'+i+'"]'+rank;
+    css+=ruleCss('#chat span[data-pt-word="'+i+'"]'+rank,r);
+  });
+  return css;
+}
+function ruleCss(sel,r){
+    let css='';
     const d={enabled:true,line:r.line,style:r.style,thickness:1,gap:1,alpha:70,fill:r.fill,tint:r.tint?22:0,padX:0,padY:0};
     if(r.style!=='none'||r.tint||r.mode==='gradient')css+=decorate(d,sel,r);
     const styles=[];
@@ -2525,8 +2562,7 @@ function decorate(d,selector,rule=null){
     if(r.size!==100)styles.push('font-size:'+r.size+'%');
     if(r.mode!=='keep')styles.push('color:'+r.from,'-webkit-text-fill-color:'+(r.mode==='gradient'?'transparent':'currentColor'));
     if(styles.length)css+=sel+'{'+styles.join('!important;')+'!important}';
-  });
-  return css;
+    return css;
 }
     function css(root) {
       // Two IDs give these user-selected overrides precedence over themed control styles.
@@ -2632,6 +2668,10 @@ function decorate(d,selector,rule=null){
       for (const [root,item] of roots) if(root!==shadow || dialog?.open)draw(root,item);
     }
     return {
+      wordPreview(id,r){
+        const sel='#pt-proof-'+id+' span[data-hit]:not(#pp1#pp2#pp3#pp4#pp5#pp6#pp7#pp8#pp9#pp10)';
+        return ruleCss(sel,r);
+      },
       destroy(){dead=true;cancelAnimationFrame(refreshFrame);for(const [root,item] of roots)remove(root,item);},
       setFont(name,newFaces) {
         if(family===name && globalFaces===newFaces)return;

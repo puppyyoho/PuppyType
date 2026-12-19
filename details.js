@@ -1,3 +1,8 @@
+export function speakerNames(ctx){
+  return {user:String(ctx?.name1||ctx?.userName||'').trim(),
+    char:String(ctx?.name2||ctx?.characters?.[ctx?.characterId]?.name||'').trim()};
+}
+
 export function keywordEngine(page,ctx,ensureFont){
   let observer,visibility,chat,signature='',matchers,frame,dirtyTimer;
   let painted=new WeakSet();
@@ -8,6 +13,9 @@ export function keywordEngine(page,ctx,ensureFont){
     const parents=new Set();
     for(const tag of box.querySelectorAll(mark)){
       parents.add(tag.parentNode);
+      if(tag.dataset.ptOriginal!==undefined && tag.textContent===tag.dataset.ptDisplay){
+        tag.textContent=tag.dataset.ptOriginal;
+      }
       tag.replaceWith(...tag.childNodes);
     }
     parents.forEach(p=>p.normalize());
@@ -37,7 +45,11 @@ export function keywordEngine(page,ctx,ensureFont){
         frag.append(value.slice(last,found.index));
         const span=page.createElement('span');
         span.dataset.ptWord=String(rule.index);
-        span.textContent=found[0];frag.append(span);
+        if(rule.nickname && rule.nickname!==found[0]){
+          span.dataset.ptOriginal=found[0];
+          span.dataset.ptDisplay=rule.nickname;
+        }
+        span.textContent=rule.nickname||found[0];frag.append(span);
         if(rule.font)ensureFont(rule.font);
         last=found.index+found[0].length;
       }
@@ -106,8 +118,8 @@ export function keywordEngine(page,ctx,ensureFont){
   }
   function update(rules){
     const context=ctx(), nextChat=page.getElementById('chat');
-    const values={user:context?.name1||context?.userName||'',char:context?.name2||context?.characters?.[context?.characterId]?.name||''};
-    const key=JSON.stringify([rules.map(r=>[r.enabled,r.words,r.scope,r.font]),values]);
+    const values=speakerNames(context);
+    const key=JSON.stringify([rules.map(r=>[r.enabled,r.words,r.scope,r.font,r.nickname]),values]);
     if(key===signature&&chat===nextChat)return;
     stop();
     if(!nextChat||!rules.length)return;
@@ -118,7 +130,9 @@ export function keywordEngine(page,ctx,ensureFont){
         const word=raw.trim().replace(/\{\{(char|user)\}\}/gi,(_,k)=>values[k.toLowerCase()]);
         if(!word)continue;
         for(const [role,map] of Object.entries(groups)){
-          if((rule.scope==='all'||rule.scope===role)&&!map.has(word))map.set(word,{font:rule.font,index});
+          if((rule.scope==='all'||rule.scope===role)&&(!map.has(word)||rule.speaker===role)){
+            map.set(word,{font:rule.font,index,nickname:rule.nickname?.trim()||''});
+          }
         }
       }
     });

@@ -98,6 +98,10 @@ export async function prepare(file,old,replace,store,progress,signal){
       v.active=remap(p.active);v.quoteId=remap(p.quoteId);
       for(const key of ['zh','en','ko','num'])v.extras[key]=remap(p.extras[key]);
       for(const rule of v.plus?.rules||[])rule.font=remap(rule.font);
+      for(const k of ['char','user']){
+        const r=v.plus?.names?.[k];
+        if(r && typeof r==='object')r.font=remap(r.font);
+      }
       return v;
     };
     const presets=replace?[]:[...old.presets],pids=new Map();
