@@ -1,3 +1,5 @@
+import {catalogPattern,autoIndex} from './word-packs.js';
+
 export function speakerNames(ctx){
   return {user:String(ctx?.name1||ctx?.userName||'').trim(),
     char:String(ctx?.name2||ctx?.characters?.[ctx?.characterId]?.name||'').trim()};
@@ -5,7 +7,7 @@ export function speakerNames(ctx){
 
 export function keywordEngine(page,ctx,ensureFont){
   let observer,visibility,chat,signature='',matchers,frame,dirtyTimer;
-  let painted=new WeakSet();
+  let painted=new WeakSet(),batch='';
   const queue=new Set(),visible=new Set(),tracked=new Set();
   const selector='.mes_text',mark='span[data-pt-word]';
   const ignore='a,code,pre,button,textarea,script,style,svg,select,[contenteditable]:not([contenteditable="false"]),.mes_edit_textarea';
@@ -27,7 +29,7 @@ export function keywordEngine(page,ctx,ensureFont){
     if(box.closest(ignore))return;
     const role=box.closest('.mes')?.getAttribute('is_user')?.toLowerCase()==='true'?'user':'char';
     const {matcher,byTerm}=matchers[role];
-    if(!matcher)return;
+    if(!matcher&&!batch)return;
     const walker=page.createTreeWalker(box,4);
     const nodes=[];
     while(walker.nextNode()){
@@ -37,12 +39,28 @@ export function keywordEngine(page,ctx,ensureFont){
     for(const node of nodes){
       const value=node.nodeValue;
       let last=0,frag;
-      matcher.lastIndex=0;
-      for(const found of value.matchAll(matcher)){
+      // Manual matches reserve their entire range before automatic matching.
+      function gap(end){
+        if(end<=last)return;
+        const chunk=value.slice(last,end);
+        let cursor=0;
+        if(batch){
+          for(const found of chunk.matchAll(catalogPattern())){
+            frag??=page.createDocumentFragment();
+            frag.append(chunk.slice(cursor,found.index));
+            const span=page.createElement('span');
+            span.dataset.ptWord='auto-'+autoIndex(found[0],batch);
+            span.textContent=found[0];frag.append(span);
+            cursor=found.index+found[0].length;
+          }
+        }
+        if(frag)frag.append(chunk.slice(cursor));
+      }
+      for(const found of matcher?value.matchAll(matcher):[]){
         const rule=byTerm.get(found[0]);
         if(!rule)continue;
         frag??=page.createDocumentFragment();
-        frag.append(value.slice(last,found.index));
+        gap(found.index);
         const span=page.createElement('span');
         span.dataset.ptWord=String(rule.index);
         if(rule.nickname && rule.nickname!==found[0]){
@@ -53,7 +71,8 @@ export function keywordEngine(page,ctx,ensureFont){
         if(rule.font)ensureFont(rule.font);
         last=found.index+found[0].length;
       }
-      if(frag){frag.append(value.slice(last));node.replaceWith(frag);}
+      gap(value.length);
+      if(frag)node.replaceWith(frag);
     }
   }
   function schedule(box){
@@ -113,16 +132,24 @@ export function keywordEngine(page,ctx,ensureFont){
     clearTimeout(dirtyTimer);cancelAnimationFrame(frame);
     if(chat)clear(chat);
     tracked.clear();visible.clear();queue.clear();dirty.clear();
-    painted=new WeakSet();
+    painted=new WeakSet();batch='';
     dirtyTimer=frame=0;signature='';chat=observer=visibility=matchers=null;
   }
-  function update(rules){
+  function update(rules,nextBatch=''){
     const context=ctx(), nextChat=page.getElementById('chat');
     const values=speakerNames(context);
     const key=JSON.stringify([rules.map(r=>[r.enabled,r.words,r.scope,r.font,r.nickname]),values]);
-    if(key===signature&&chat===nextChat)return;
+    if(key===signature&&chat===nextChat){
+      if(batch!==nextBatch){
+        batch=nextBatch;
+        painted=new WeakSet();
+        visible.forEach(schedule);
+      }
+      return;
+    }
     stop();
-    if(!nextChat||!rules.length)return;
+    if(!nextChat||(!rules.length&&!nextBatch))return;
+    batch=nextBatch;
     const groups={user:new Map(),char:new Map()};
     rules.forEach((rule,index)=>{
       if(!rule.enabled)return;

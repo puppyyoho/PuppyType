@@ -101,3 +101,57 @@ export const packs=[
   ["存档","存档，读档，自动保存，加载，继续游戏，重新开始，退出，暂停，复活，重置，回合，关卡","进入下一{关卡}前，请先{存档}。","系统与冒险",7],
   ["副本","副本，关卡入口，组队，队长，队友，首领，怪物，最终首领，通关，挑战，难度，排行榜","{队长}数了数人，才带大家走进{副本}。","系统与冒险",3]
 ];
+
+export const looks=[
+    ['胭脂','9B3F58','944F84','F2A6B8','aqua',true],
+    ['青瓷','21635D','486986','93BCB1','pencil',false],
+    ['暮紫','714986','A24664','D0ACDF','spark',false],
+    ['松烟','385E48','76642B','B3C6A5','sketch',false],
+    ['琥珀','814B20','97462C','E9BB72','tape',true],
+    ['海盐','265C85','23656B','8FC3E4','weave',false],
+    ['朱砂','9D3535','AE542C','EEA58B','dashlong',false],
+    ['墨蓝','334C78','715784','B2BCDB','bleed',false],
+    ['豆沙','874851','A4596D','E9BEB3','none',true],
+    ['藤花','695485','865076','C5B0DD','lace',false]
+  ];
+export function makeLook(i,bg,pairColor){
+    const [,a,b,c,style,tint]=looks[i];
+
+    const from=pairColor('#'+a,bg),to=pairColor('#'+b,bg);
+    return {from,to,fill:'#'+c,line:to,style,tint,mode:i%3===0||i===8?'solid':'gradient'};
+  }
+
+// A batch stores one style digit per distinct word in catalog order.
+// Keep existing word order stable when expanding the catalog.
+let positions,pattern;
+function dictionary(){
+  if(!positions){
+    const terms=new Set(packs.flatMap(p=>p[1].split('，')));
+    positions=new Map(Array.from(terms,(term,i)=>[term,i]));
+  }
+  return positions;
+}
+export function nextBatch(previous=''){
+  let batch='';
+  for(const i of dictionary().values()){
+    const last=Number(previous[i]);
+    const index=Number.isInteger(last)
+      ? (last+1+Math.floor(Math.random()*(looks.length-1)))%looks.length
+      : Math.floor(Math.random()*looks.length);
+    batch+=index;
+  }
+  return batch;
+}
+export function validBatch(batch){
+  return typeof batch==='string' && /^\d+$/.test(batch) && batch.length===dictionary().size;
+}
+export function autoIndex(term,batch){
+  return Number(batch[dictionary().get(term)]);
+}
+export function catalogPattern(){
+  if(!pattern){
+    const terms=[...dictionary().keys()].sort((a,b)=>b.length-a.length);
+    pattern=new RegExp(terms.map(s=>s.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')).join('|'),'gu');
+  }
+  return pattern;
+}

@@ -1,4 +1,4 @@
-import {packs} from './word-packs.js';
+import {packs,looks,makeLook} from './word-packs.js';
 export const maxRules=120;
 
 export function panel(root,api){
@@ -64,6 +64,13 @@ export function panel(root,api){
   .pt-kit{display:grid;gap:9px;grid-template-columns:minmax(0,1fr)}
   .pt-kit .pt-line select{flex:1 1 110px;min-width:0}
   .pt-kit .pt-line button{flex:0 1 auto}
+  #pt-random-area{display:grid;grid-template-columns:minmax(0,1fr);gap:6px}
+  .pt-shuffle{display:flex;gap:8px;align-items:center;justify-content:space-between}
+  #pt-shuffle{font-size:13px;min-height:34px;padding:4px 12px}
+  #pt-random-card{line-height:2;overflow-wrap:anywhere}
+  #pt-random-card p{margin:0}
+  #pt-random-card small{color:inherit;font-size:12px}
+  .sheet #pt-manual-toggle{min-height:36px;font-size:13px}
   .pt-rule select{min-width:0}
   .sheet .pt-rule .inside{padding-bottom:0}.sheet .pt-reset{font-size:13px;min-height:32px;border:0;background:transparent;color:var(--pt-a);justify-self:end;padding:3px 0}
   .sheet .pt-block output{float:right;color:var(--pt-a)}
@@ -92,7 +99,17 @@ export function panel(root,api){
     <small>单独设置聊天正文里的称呼和样式。昵称留空时显示原名，不改角色卡或聊天记录。</small>
     <div id="pt-names-list"></div><small>昵称保存在本机预设和备份里，分享码只包含样式。</small>`);
   const words=section('words','关键词美化',`${row('启用关键词美化','keywords')}
-    <div class="pt-kit">
+    <div id="pt-random-area" hidden>
+      <div class="pt-shuffle">${row('自动随机美化','randomWords')}${button('shuffle','换一批')}</div>
+      <small id="pt-random-note"></small>
+      <div class="pt-paper" id="pt-random-card" hidden>
+        <small>本批试读</small>
+        <p><span id="pt-proof-rain"><span data-hit>雨声</span></span>渐轻，<span id="pt-proof-moon"><span data-hit>月光</span></span>落在窗边。他<span id="pt-proof-voice"><span data-hit>轻声</span></span>说了句「<span id="pt-proof-night"><span data-hit>晚安</span></span>」。</p>
+        <style></style>
+      </div>
+      <button type="button" id="pt-manual-toggle" aria-expanded="false" aria-controls="pt-kit">展开手动选词</button>
+    </div>
+    <div class="pt-kit" id="pt-kit">
     <div class="pt-legend"><small id="pt-hits" role="status"></small><button type="button" id="pt-clear-query" hidden>清除筛选</button></div>
     <div class="pt-browse"><select id="pt-category" aria-label="主题分类"></select><input id="pt-query" type="search" maxlength="48" aria-label="搜索词组或关键词" placeholder="搜词组或关键词"></div>
     <div class="pt-browse"><select id="pt-kind" aria-label="内置词组"></select><select id="pt-look" aria-label="样式搭配"></select></div>
@@ -146,7 +163,10 @@ export function panel(root,api){
   fontReset.onclick=()=>api.reset('font');gallery.querySelector('.inside').append(fontReset);
   $('focus').onclick=()=>api.set('reading',!api.options().reading,true);
   for(const id of ['undo','redo','previous'])$(id).onclick=()=>api.history(id);
-  for(const id of ['reading','guard','keywords','level','manual','size','line','para','inset','soft','dim','simple']){
+  let manualOpen=false;
+  $('manual-toggle').onclick=()=>{manualOpen=!manualOpen;drawRandom();kitDraw();};
+  $('shuffle').onclick=()=>{api.shuffle();api.tell('已换一批，手动规则和名字样式保持不变。');};
+  for(const id of ['reading','guard','keywords','randomWords','level','manual','size','line','para','inset','soft','dim','simple']){
     const el=$(id);
     const change=save=>{
       const value=el.type==='checkbox'?el.checked:Number(el.value);
@@ -154,6 +174,26 @@ export function panel(root,api){
     };
     if(el.type==='range')el.oninput=()=>change(false);
     el.onchange=()=>change(true);
+  }
+  function drawRandom(){
+    const v=api.options(),on=v.keywords&&v.randomWords;
+    const paused=v.reading&&v.simple;
+    $('random-area').hidden=!v.keywords;
+    $('shuffle').hidden=!on;
+    $('shuffle').disabled=paused;
+    $('manual-toggle').hidden=!on;
+    $('manual-toggle').textContent=manualOpen?'收起手动选词':'展开手动选词';
+    $('manual-toggle').setAttribute('aria-expanded',String(manualOpen));
+    $('kit').hidden=on&&!manualOpen;
+    $('random-note').textContent=on?(paused?'阅读模式正在暂停关键词美化。':'自动匹配全部内置词。同词同样式，点「换一批」才更换。手动规则优先。'):'开启后自动匹配内置词，无需选词或添加规则。';
+    const card=$('random-card');
+    card.hidden=!on||paused;
+    if(!on||paused||!api.visible()||!words.open||words.hidden)return;
+    const bg=api.samplePaper();
+    card.style.backgroundColor=bg;
+    card.style.color=contrastInk(bg);
+    card.querySelector('style').textContent=Array.from(card.querySelectorAll('[data-hit]'),el=>
+      api.automaticSample(el.textContent,el.parentElement.id.slice('pt-proof-'.length))).join('');
   }
   function draw(){
     const v=api.options();
@@ -165,26 +205,11 @@ export function panel(root,api){
     }
     $('focus').setAttribute('aria-pressed',String(v.reading));
     $('level').disabled=$('manual').disabled=!v.guard;
+    drawRandom();
+    if(!$('kit').hidden&&words.open)kitDraw();
   }
 
-  const looks=[
-    ['胭脂','9B3F58','944F84','F2A6B8','aqua',true],
-    ['青瓷','21635D','486986','93BCB1','pencil',false],
-    ['暮紫','714986','A24664','D0ACDF','spark',false],
-    ['松烟','385E48','76642B','B3C6A5','sketch',false],
-    ['琥珀','814B20','97462C','E9BB72','tape',true],
-    ['海盐','265C85','23656B','8FC3E4','weave',false],
-    ['朱砂','9D3535','AE542C','EEA58B','dashlong',false],
-    ['墨蓝','334C78','715784','B2BCDB','bleed',false],
-    ['豆沙','874851','A4596D','E9BEB3','none',true],
-    ['藤花','695485','865076','C5B0DD','lace',false]
-  ];
-  function look(i){
-    const [,a,b,c,style,tint]=looks[i];
-    const bg=api.samplePaper();
-    const from=api.pairColor('#'+a,bg),to=api.pairColor('#'+b,bg);
-    return {from,to,fill:'#'+c,line:to,style,tint,mode:i%3===0||i===8?'solid':'gradient'};
-  }
+  const look=i=>makeLook(i,api.samplePaper(),api.pairColor);
   const roll=i=>(i+1+Math.floor(Math.random()*(looks.length-1)))%looks.length;
   function choice(select,items){
     select.replaceChildren(...items.map(([label],i)=>new Option(label,String(i))));
@@ -292,6 +317,7 @@ export function panel(root,api){
   $('look').onchange=kitDraw;
   filterPacks();
   function preview(){
+    drawRandom();
     kitDraw();
     for(const item of samples.values())item.draw();
   }

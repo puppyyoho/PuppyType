@@ -1,6 +1,7 @@
 import {keywordEngine,fineDecor,speakerNames} from './details.js';
 import {gallery} from './gallery.js';
 import {panel,maxRules} from './panel.js';
+import {looks,makeLook,validBatch,nextBatch,autoIndex} from './word-packs.js';
 
 (function entryPoint(){
   'use strict';
@@ -1055,11 +1056,12 @@ import {panel,maxRules} from './panel.js';
     const nameDefaults=speaker=>({...makeRule(),speaker,words:'{{'+speaker+'}}',nickname:'',enabled:false,
       ...(speaker==='char'?{mode:'gradient',from:'#396658',to:'#526395',line:'#699888'}:{})});
     const initialPlus={reading:false,size:19,line:2,para:.8,inset:12,soft:true,dim:true,simple:true,
-      guard:false,level:4.5,manual:false,keywords:false,rules:[],names:{char:nameDefaults('char'),user:nameDefaults('user')}};
+      guard:false,level:4.5,manual:false,keywords:false,randomWords:false,wordBatch:'',rules:[],names:{char:nameDefaults('char'),user:nameDefaults('user')}};
     const allRules=options=>[...Object.values(options.names),...options.rules];
     function sanitizePlus(raw={}){
       const v=clone(initialPlus);
       for(const key of Object.keys(v))if(typeof v[key]==='boolean' && typeof raw?.[key]==='boolean')v[key]=raw[key];
+      v.wordBatch=validBatch(raw?.wordBatch)?raw.wordBatch:v.randomWords?nextBatch():'';
       for(const [k,a,b] of [['size',12,36],['line',1.2,3],['para',0,2.5],['inset',0,64]])if(Number.isFinite(raw?.[k]))v[k]=clamp(raw[k],a,b);
       if([3,4.5,7].includes(raw?.level))v.level=raw.level;
       const cleanRule=(x,r)=>{
@@ -1098,14 +1100,16 @@ import {panel,maxRules} from './panel.js';
     function activeWords(){
       return simple()?[]:[...Object.values(plus.names).filter(r=>r.enabled),...(plus.keywords?plus.rules:[])];
     }
+    const automaticWords=()=>plus.keywords&&plus.randomWords&&!simple();
     function syncWords(){
       const list=activeWords();
       for(const id of wordFonts)if(!list.some(r=>r.enabled&&r.font===id)){
         discard('word-'+id);wordFonts.delete(id);
       }
-      if(list.some(r=>r.enabled&&r.words.trim()))words.update(list);else words.stop();
+      if(automaticWords()||list.some(r=>r.enabled&&r.words.trim()))words.update(list,automaticWords()?plus.wordBatch:'');
+      else words.stop();
     }
-    const needsPalette=()=>autoOn||(reading.gradient&&reading.page)||plus.guard||(plus.reading&&plus.soft);
+    const needsPalette=()=>autoOn||(reading.gradient&&reading.page)||plus.guard||(plus.reading&&plus.soft)||automaticWords();
     function protectColor(value,manual=false,uiColor=false){
       if(!palette||!value)return value;
       const soft=plus.reading&&plus.soft&&!uiColor;
@@ -1124,9 +1128,20 @@ import {panel,maxRules} from './panel.js';
       return x;
     }
     const paintedRule=(r,asset)=>({...r,alias:asset?.ready?asset.name:'',from:protectColor(r.from,true),to:protectColor(r.to,true)});
+    let autoColors,autoColorKey;
+    function automaticStyles(){
+      const bg=palette?.bg||'#faf8f3';
+      const key=bg+':'+plus.guard+':'+plus.level+':'+(plus.reading&&plus.soft);
+      if(key!==autoColorKey){
+        const pair=(color,base)=>protectColor(hex(readable(parseColor(color),parseColor(base),4.5)));
+        autoColors=looks.map((_,i)=>({...makeRule(),...makeLook(i,bg,pair)}));
+        autoColorKey=key;
+      }
+      return autoColors;
+    }
     function runtime(){
       const rules=activeWords().map(r=>paintedRule(r,extraFonts.get('word-'+r.font)));
-      return {dim:plus.reading&&plus.dim,rules};
+      return {dim:plus.reading&&plus.dim,rules,auto:automaticWords()?automaticStyles():null};
     }
     function tell(text){
       if(!ui)return;
@@ -1139,6 +1154,7 @@ import {panel,maxRules} from './panel.js';
       redrawInk?.();panelUI?.draw();
     }
     function setPlus(key,value,save){
+      if(key==='randomWords'&&value&&!plus.wordBatch)plus.wordBatch=nextBatch();
       plus[key]=value;
       if(save){persist();effectUpdate();remember();}
       else if(!optionsFrame)optionsFrame=win.requestAnimationFrame(()=>{optionsFrame=0;effectUpdate();});
@@ -1191,7 +1207,7 @@ import {panel,maxRules} from './panel.js';
         p.autoOn=false;p.source='page';
         for(const k of Object.keys(inkDefaults))p.inks[k]={enabled:false,value:inkDefaults[k]};
       }
-      const fields={color:['guard','level','manual'],names:['names'],words:['keywords','rules'],focus:['reading','size','line','para','inset','soft','dim','simple']};
+      const fields={color:['guard','level','manual'],names:['names'],words:['keywords','randomWords','rules'],focus:['reading','size','line','para','inset','soft','dim','simple']};
       for(const k of fields[key]||[])p.plus[k]=clone(initialPlus[k]);
       await applySnapshot(p,'本项默认值');remember();tell('本项已重置，可撤销');
     }
@@ -1225,6 +1241,8 @@ import {panel,maxRules} from './panel.js';
       const entries=()=>[...builtins,...state.entries];
       panelUI=panel(ui,{enabled:true,toggle:togglePlugin,reset,history,tell,makeRule,set:setPlus,options:()=>plus,entries,hideGallery:()=>library?.close(),
         speakerNames:()=>speakerNames(win.SillyTavern?.getContext?.()),
+        shuffle:()=>setPlus('wordBatch',nextBatch(plus.wordBatch),true),
+        automaticSample:(word,id)=>typography.wordPreview(id,automaticStyles()[autoIndex(word,plus.wordBatch)]),
         samplePaper:()=>needsPalette()&&palette?palette.bg:(previewPage??=readPage()).bg,
         pairColor:(color,bg)=>hex(readable(parseColor(color),parseColor(bg),4.5)),
         visible:()=>!!dialog?.open,
@@ -2546,6 +2564,9 @@ function decorate(d,selector,rule=null){
   if(root.host)return '';
   const rank=':not(#pt1#pt2#pt3#pt4#pt5#pt6#pt7#pt8#pt9#pt10)';
   let css=runtimePrefs.dim?'#chat .mes :is(.timestamp,.mesIDDisplay,.tokenCounterDisplay,.mes_timer,.mes_tokens,.mes_time)'+rank+'{opacity:.38!important}':'';
+  runtimePrefs.auto?.forEach((r,i)=>{
+    css+=ruleCss('#chat span[data-pt-word="auto-'+i+'"]'+rank,r);
+  });
   runtimePrefs.rules.forEach((r,i)=>{
     if(!r.enabled||!r.words.trim())return;
     css+=ruleCss('#chat span[data-pt-word="'+i+'"]'+rank,r);
@@ -2658,7 +2679,7 @@ function ruleCss(sel,r){
     }
     function flush() {
       if(dead)return;
-      if (!runtimePrefs.dim && !runtimePrefs.rules.length && !family && !weight && !decoration?.enabled && !hasQuoteType() && !hasInks() && !hasReading() && !extra) {
+      if (!runtimePrefs.auto && !runtimePrefs.dim && !runtimePrefs.rules.length && !family && !weight && !decoration?.enabled && !hasQuoteType() && !hasInks() && !hasReading() && !extra) {
 
         for (const [root,item] of roots) remove(root,item);
         return;
