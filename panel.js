@@ -142,6 +142,9 @@ export function panel(root,api){
     ['设置',[appearance,backup]]
   ];
   const proof=main.querySelector('.proof');
+  const priority=node('div',`${row('正则字体优先','regexFirst')}
+    <small>保留正文内状态栏等组件自带的字体。未指定字体的文字仍跟随正文。</small>`,'pt-priority');
+  main.querySelector('.settings').after(priority);
   const controls=[...main.children].filter(e=>e!==proof&&e.tagName!=='DETAILS');
   for(const [,nodes] of groups)main.append(...nodes);
   function tab(i){
@@ -166,7 +169,7 @@ export function panel(root,api){
   let manualOpen=false;
   $('manual-toggle').onclick=()=>{manualOpen=!manualOpen;drawRandom();kitDraw();};
   $('shuffle').onclick=()=>{api.shuffle();api.tell('已换一批，手动规则和名字样式保持不变。');};
-  for(const id of ['reading','guard','keywords','randomWords','level','manual','size','line','para','inset','soft','dim','simple']){
+  for(const id of ['regexFirst','reading','guard','keywords','randomWords','level','manual','size','line','para','inset','soft','dim','simple']){
     const el=$(id);
     const change=save=>{
       const value=el.type==='checkbox'?el.checked:Number(el.value);

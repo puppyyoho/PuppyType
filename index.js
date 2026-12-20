@@ -1055,7 +1055,7 @@ import {looks,makeLook,validBatch,nextBatch,autoIndex} from './word-packs.js';
     const makeRule=()=>({words:'',enabled:true,scope:'all',font:'',size:100,weight:'',mode:'solid',from:'#985264',to:'#6a658f',fill:'#edb7c7',line:'#b57582',tint:false,style:'none'});
     const nameDefaults=speaker=>({...makeRule(),speaker,words:'{{'+speaker+'}}',nickname:'',enabled:false,
       ...(speaker==='char'?{mode:'gradient',from:'#396658',to:'#526395',line:'#699888'}:{})});
-    const initialPlus={reading:false,size:19,line:2,para:.8,inset:12,soft:true,dim:true,simple:true,
+    const initialPlus={regexFirst:false,reading:false,size:19,line:2,para:.8,inset:12,soft:true,dim:true,simple:true,
       guard:false,level:4.5,manual:false,keywords:false,randomWords:false,wordBatch:'',rules:[],names:{char:nameDefaults('char'),user:nameDefaults('user')}};
     const allRules=options=>[...Object.values(options.names),...options.rules];
     function sanitizePlus(raw={}){
@@ -1141,7 +1141,7 @@ import {looks,makeLook,validBatch,nextBatch,autoIndex} from './word-packs.js';
     }
     function runtime(){
       const rules=activeWords().map(r=>paintedRule(r,extraFonts.get('word-'+r.font)));
-      return {dim:plus.reading&&plus.dim,rules,auto:automaticWords()?automaticStyles():null};
+      return {regexFirst:plus.regexFirst,dim:plus.reading&&plus.dim,rules,auto:automaticWords()?automaticStyles():null};
     }
     function tell(text){
       if(!ui)return;
@@ -1197,7 +1197,7 @@ import {looks,makeLook,validBatch,nextBatch,autoIndex} from './word-packs.js';
         roles:Object.keys(x).filter(k=>/^(user|char)/.test(k)),
         effects:Object.keys(x).filter(k=>/^(shade|blur|offset|stroke|emphasis|markColor|markAlpha|body|italic|bold)/.test(k))};
       for(const k of keys[key]||[])x[k]=defaults[k];
-      if(key==='font'){p.active='';p.weight='';}
+      if(key==='font'){p.active='';p.weight='';p.plus.regexFirst=false;}
       if(key==='type')for(const k of ['line','para','uiSize','bodySize']){p.reading[k+'On']=false;p.reading[k]=initialReading[k];}
       if(key==='quotes'){
         p.quoteId='';p.quoteSize=100;p.decor={...initialDecor};x.marks='default';
@@ -2321,13 +2321,14 @@ import {looks,makeLook,validBatch,nextBatch,autoIndex} from './word-packs.js';
       }
       return result;
 }
+    const messageBox=':is(.mes_text,.mes_reasoning,.mes_reasoning_content,.reasoning-content,[data-role="reasoning-content"])';
     let readingPrefs=null;
     const hasReading=()=>readingPrefs && (readingPrefs.gradient||readingPrefs.lineOn||readingPrefs.paraOn||readingPrefs.bodySizeOn||readingPrefs.uiSizeOn);
 function sizeRules(root){
       const r=readingPrefs;
       if(!r)return '';
       const rank=':not(#gaga-size1#gaga-size2#gaga-size3#gaga-size4)';
-      const messages=':is(.mes_text,.mes_reasoning,.mes_reasoning_content,.reasoning-content,[data-role="reasoning-content"])';
+      const messages=messageBox;
       let result='';
       if(r.uiSizeOn){
         const controls='#send_form,#extensionsMenu,#options,#optionsPopout,#top-settings-holder,#right-nav-panel,#left-nav-panel,.drawer-content,.popup,.mes_buttons,.extraMesButtons,.ch_name,.name_text,.timestamp,.mesIDDisplay,body>dialog';
@@ -2478,7 +2479,7 @@ function decorate(d,selector,rule=null){
   return typeRules+selector+'{'+Object.entries(props).map(([key,val])=>key+':'+val+' !important').join(';')+'}'+(rule?'':gradientRules(selector,layers,tint));
 }
     let extra=null,mixNames=[],demoNames={},extraFaces=[];
-    function extraCss(root){
+    function extraCss(root,embedded){
       if(!extra)return '';
       const x=extra,preview=root===shadow;
       const rank=':not(#gx1#gx2#gx3#gx4#gx5#gx6#gx7)';
@@ -2547,11 +2548,12 @@ function decorate(d,selector,rule=null){
           }
         }
       }
-      if(mixNames.length){
+      if(mixNames.length&&!embedded){
         const stack=mixNames.map(n=>'"'+n+'"').concat(family?['"'+family+'"']:[],fallback).join(',');
         const selector=preview?':is(.reading-sample,.gx-ko-sample)':messages;
         const skip=quoteName?':not(:where(q,q *,blockquote,blockquote *,.quote,.quote *))':'';
-        add(selector+rank+','+selector+' '+rank+text+skip+protect,'font-family:'+stack+' !important');
+        const descendants=runtimePrefs.regexFirst&&!preview?'':','+selector+' '+rank+text+skip+protect;
+        add(selector+rank+descendants,'font-family:'+stack+' !important');
       }
       if(preview){
         for(const [key,name] of Object.entries(demoNames))
@@ -2585,31 +2587,47 @@ function ruleCss(sel,r){
     if(styles.length)css+=sel+'{'+styles.join('!important;')+'!important}';
     return css;
 }
+    function embeddedInMessage(root){
+      while(root&&root!==page){
+        const outer=root.host||root.defaultView?.frameElement;
+        if(!outer)return false;
+        if(outer.closest(messageBox))return true;
+        root=outer.getRootNode();
+      }
+      return false;
+    }
     function css(root) {
       // Two IDs give these user-selected overrides precedence over themed control styles.
       const scope = root.host ? '' : ':root ';
       const priority = ':not(#gaga-unused-a#gaga-unused-b)';
+      // A low-specificity declaration on a child still beats an inherited font.
+      // Apply the font at the message boundary and let child components cascade.
+      const inherit=runtimePrefs.regexFirst&&root!==shadow;
+      const embedded=inherit&&embeddedInMessage(root);
+      const outside=inherit?':not(:where('+messageBox+' *))':'';
       let rules = '';
-      if (family) {
+      if (family&&!embedded) {
         const stack = '"' + family + '", ' + fallback;
-        const vars = ['--mainFontFamily','--font-main','--font-code','--font-number','--font-label']
-          .map(key => key + ':' + stack + ' !important').join(';');
-        rules += (root.host ? ':host' : ':root') + '{' + vars + '}'
-          + scope + priority + text + '{font-family:' + stack + ' !important}';
+        if(!inherit){
+          const vars = ['--mainFontFamily','--font-main','--font-code','--font-number','--font-label']
+            .map(key => key + ':' + stack + ' !important').join(';');
+          rules += (root.host ? ':host' : ':root') + '{' + vars + '}';
+        }
+        rules+=scope+priority+text+outside+'{font-family:'+stack+' !important}';
         // Message skins often set font/font-family on the row, paragraph or span.
         const body='#chat .mes :is(.mes_text,.mes_reasoning,.mes_reasoning_content)';
-        rules+=body+priority+','+body+' '+priority+text
+        rules+=body+priority+(inherit?outside:','+body+' '+priority+text)
           +'{font-family:'+stack+' !important}';
       }
-      if (weight) {
+      if (weight&&!embedded) {
         const bold=Math.min(900,Math.max(600,Number(weight)+200));
         const base=root.host ? ':host' : ':root';
         rules+=base+'{--gaga-type-weight:'+weight+'}';
         rules+=scope+':is(b,strong,h1,h2,h3,h4,h5,h6,th)'+priority+text+'{--gaga-type-weight:'+bold+'}';
-        rules+=scope+priority+text+'{font-weight:var(--gaga-type-weight,'+weight+') !important}';
+        rules+=scope+priority+text+outside+'{font-weight:var(--gaga-type-weight,'+weight+') !important}';
       }
       if(root===shadow && previewPalette)rules+='.proof,.example{background-color:'+previewPalette.bg+' !important}.proof-top{background-color:'+previewPalette.uiBg+';border-radius:4px;padding:2px 5px}';
-      return rules+sizeRules(root)+readingRules(root)+quoteRules(root)+inkRules(root)+extraCss(root)+wordStyle(root);
+      return rules+sizeRules(root)+readingRules(root)+quoteRules(root)+inkRules(root)+extraCss(root,embedded)+wordStyle(root);
     }
     function draw(root, item) {
       const owner = root.ownerDocument || root;
