@@ -40,6 +40,15 @@ export function panel(root,api){
   .pt-card button{padding:4px;min-height:40px;font-size:20px}
   .pt-card button:first-of-type{text-align:left;padding:7px 11px}
   .pt-card span,.pt-card small{display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+  .sheet .gx-pair.pt-quick{grid-template-columns:1.2fr 1fr 1fr;gap:5px}
+  .sheet .pt-quick button{padding:6px 2px;font-size:13px;min-height:39px}
+  #pt-gallery.pt-bulk .pt-reset,#pt-gallery.pt-bulk #pt-manage,#pt-gallery.pt-bulk #pt-sample,#pt-gallery.pt-bulk #pt-filter{display:none}
+  #pt-gallery.pt-bulk #pt-bulk-actions{position:sticky;top:0;z-index:1;padding:5px 0;background:var(--gx-paper,#fcfaf4);border-bottom:1px solid var(--pt-l)}
+  #pt-gallery #pt-delete:enabled{background:#933f36;color:#fff7f3;border-color:#933f36}
+  #pt-gallery .pt-delete-item{display:flex;align-items:center;gap:10px;min-height:50px;padding:9px 12px;border:1px solid var(--pt-l);border-radius:10px;cursor:pointer;font-size:15px}
+  #pt-gallery .pt-delete-item.pt-picked{background:var(--pt-s);border-color:var(--pt-a)}
+  .pt-delete-item input{width:18px;height:18px;min-height:0;flex:none;margin:0;accent-color:var(--pt-a)}
+  .pt-delete-item small{margin-left:auto;flex:none}
   .pt-rule,.pt-block{border:1px solid var(--pt-l);border-radius:12px;padding:10px;display:grid;gap:8px;grid-template-columns:minmax(0,1fr)}
   .pt-rule{margin-bottom:9px}.pt-rule label{font-size:13px}.sheet .pt-rule input[type=color]{min-width:32px;height:36px;padding:2px;width:100%}
   .pt-rule summary{font-size:14px;overflow-wrap:anywhere;padding:5px}
@@ -91,8 +100,9 @@ export function panel(root,api){
   const gallery=section('gallery','字样库 · 搜索与分组',`
     <div class="pt-line"><input id="pt-search" placeholder="搜索字体" aria-label="搜索字体"><select id="pt-filter" aria-label="字体分类"></select></div>
     <input id="pt-sample" placeholder="山月照归人 Aa 123" maxlength="100" aria-label="自定义试读">
-    <div class="pt-line">${button('all','全选结果')}${button('none','清空')}<small id="pt-selected"></small></div>
-    <div class="pt-line" id="pt-manage">${button('star','收藏')}${button('unstar','取消收藏')}${button('group','加入分组')}${button('ungroup','移出分组')}${button('delete','删除')}</div>
+    <div class="pt-line">${button('all','全选结果')}${button('none','取消全选')}<small id="pt-selected"></small></div>
+    <div class="pt-line" id="pt-manage">${button('star','收藏')}${button('unstar','取消收藏')}${button('group','加入分组')}${button('ungroup','移出分组')}</div>
+    <div class="pt-line" id="pt-bulk-actions"><button type="button" id="pt-exit-bulk" hidden>退出批选</button>${button('delete','批量删除')}</div>
     ${button('delete-group','删除当前分组')}<small id="pt-lib-msg" role="status"></small>
     <div id="pt-cards"></div><div class="pt-line">${button('prev','上一页')}<small id="pt-pages"></small>${button('next','下一页')}</div>`);
   const names=section('names','名字替换',`
@@ -142,6 +152,9 @@ export function panel(root,api){
     ['设置',[appearance,backup]]
   ];
   const proof=main.querySelector('.proof');
+  const quick=root.getElementById('gx-compareNow').parentElement;
+  quick.classList.add('pt-quick');
+  quick.insertAdjacentHTML('beforeend',button('bulk','批量删除'));
   const priority=node('div',`${row('正则字体优先','regexFirst')}
     <small>保留正文内状态栏等组件自带的字体。未指定字体的文字仍跟随正文。</small>`,'pt-priority');
   main.querySelector('.settings').after(priority);

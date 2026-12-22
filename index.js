@@ -1,4 +1,5 @@
 import {keywordEngine,fineDecor,speakerNames} from './details.js';
+import {openPreferences} from './preferences.js';
 import {gallery} from './gallery.js';
 import {panel,maxRules} from './panel.js';
 import {looks,makeLook,validBatch,nextBatch,autoIndex} from './word-packs.js';
@@ -7,6 +8,12 @@ import {looks,makeLook,validBatch,nextBatch,autoIndex} from './word-packs.js';
   'use strict';
   let host,doc,typography,fonts,shadow,dialog,menuEntry,menuStyle,settingsEntry,disposed=false;
   const singleton='__gagaFontLibraryV1';
+  let prefs,storageWarning='';
+  function storageStatus(message){
+    storageWarning=message;
+    const alert=shadow?.getElementById('pt-storage');
+    if(alert){alert.hidden=!message;alert.textContent=message;}
+  }
     function spacingMode(style){
       if(['frame','corners','diagonal','tape','folio'].includes(style))return 'frame';
       if(style==='none')return 'none';
@@ -52,7 +59,7 @@ import {looks,makeLook,validBatch,nextBatch,autoIndex} from './word-packs.js';
     let ui, request = 0, pendingFamilies, usedFaces = [], alias = '', status = '';
     let activeId = '', choice = '', loading = false, pickedFiles = [];
     try {
-      const saved = JSON.parse(win.localStorage.getItem(storeKey) || 'null');
+      const saved = JSON.parse(prefs.getItem(storeKey) || 'null');
       if (saved && Array.isArray(saved.entries)) {
         state.entries = saved.entries.filter(e => e && ['id','url','family','name'].every(k => typeof e[k] === 'string'));
         state.active = byId(saved.active) ? saved.active : '';
@@ -62,7 +69,7 @@ import {looks,makeLook,validBatch,nextBatch,autoIndex} from './word-packs.js';
 
     function commit(entries, active, weight=state.weight) {
       const next = { entries, active, weight };
-      win.localStorage.setItem(storeKey, JSON.stringify(next));
+      prefs.setItem(storeKey, JSON.stringify(next));
       state = next;
     }
     function urlOf(value, base) {
@@ -91,6 +98,13 @@ import {looks,makeLook,validBatch,nextBatch,autoIndex} from './word-packs.js';
         return await new Promise((resolve,reject)=>{
           const tx = db.transaction('fonts',method.startsWith('get') ? 'readonly' : 'readwrite');
           const store = tx.objectStore('fonts');
+          if(method==='deleteMany'){
+            tx.oncomplete=()=>resolve();
+            tx.onabort=()=>reject(tx.error||Error('字体文件清理失败。'));
+            try{for(const key of id)store.delete(['gaga-local',key]);}
+            catch(error){tx.abort();reject(error);}
+            return;
+          }
           if (method==='getMany' || method==='getKeys') {
             const blobs=new Map();
             for (const url of id) {
@@ -114,9 +128,42 @@ import {looks,makeLook,validBatch,nextBatch,autoIndex} from './word-packs.js';
       name = name.replace(/\.(woff2?|ttf|otf)$/i, '') || '网络字体';
       return new Map([[name, [{ src:sourceFor(url), desc:{} }]]]);
     }
-    async function readFontSource(url, signal) {
-      if (cache.has(url)) return cache.get(url);
-      try {
+    async function fontResponse(address,signal,mode,sheet=false){
+      const part=sheet?'字体样式表':'字体文件';
+      const job=new win.AbortController();
+      const stop=()=>job.abort();
+      if(signal.aborted)stop();
+      signal.addEventListener('abort',stop,{once:true});
+      const timer=win.setTimeout(stop,12000);
+      try{
+        const response=await win.fetch(address,{
+          credentials:'omit',referrerPolicy:'no-referrer',cache:mode,signal:job.signal,
+          headers:sheet?{Accept:'text/css,*/*;q=0.1'}:undefined
+        });
+        if(!response.ok||response.status===204){
+          const status=response.status;
+          const msg=status===204?'返回空内容（HTTP 204）':'请求失败（HTTP '+status+'）';
+          throw Object.assign(Error(part+msg+'。'),{status});
+        }
+        const data=sheet?await response.arrayBuffer():await response.blob();
+        if(!(sheet?data.byteLength:data.size))throw Object.assign(Error(part+'返回空内容。'),{status:204});
+        return {data,base:response.url||address};
+      }catch(e){
+        if(signal.aborted)throw e;
+        if(job.signal.aborted)throw Error(part+'请求超时，请稍后重试。');
+        if(e.name==='TypeError'||e.name==='NetworkError'){
+          if(win.navigator.onLine===false)throw Error('当前离线，本机缓存不完整。请联网后重试。');
+          throw Error(part+'请求失败，请检查网络或字体站的访问限制。');
+        }
+        throw e;
+      }finally{
+        win.clearTimeout(timer);
+        signal.removeEventListener('abort',stop);
+      }
+    }
+    async function readFontSource(url, signal, refresh=false) {
+      if (!refresh&&cache.has(url)) return cache.get(url);
+      if(!refresh)try {
         const saved=await fileStore('get',['remote-css',url]);
         if (saved?.length) { const groups=new Map(saved); cache.set(url,groups); return groups; }
       } catch (_) { /* private browsing may disable persistent storage */ }
@@ -126,13 +173,14 @@ import {looks,makeLook,validBatch,nextBatch,autoIndex} from './word-packs.js';
       async function parseSheet(address, first) {
         if (visited.has(address)) return;
         visited.add(address);
-        const response = await win.fetch(address, {
-          credentials:'omit', referrerPolicy:'no-referrer',
-          headers:{Accept:'text/css,*/*;q=0.1'}, signal
-        });
-        if (!response.ok) throw Error('字体链接返回 HTTP ' + response.status + '。');
-        const base = response.url || address;
-        const buffer = await response.arrayBuffer();
+        let result;
+        try{result=await fontResponse(address,signal,refresh?'reload':'default',true);}
+        catch(e){
+          if(refresh||signal.aborted||win.navigator.onLine===false||
+             (e.status>=400&&e.status<500)||!builtins.some(b=>b.url===url))throw e;
+          result=await fontResponse(address,signal,'reload',true);
+        }
+        const {base,data:buffer}=result;
         const head = Array.from(new Uint8Array(buffer,0,Math.min(4,buffer.byteLength)));
         const tag = String.fromCharCode(...head);
         if (['wOF2','wOFF','OTTO','true'].includes(tag) || head.join(',') === '0,1,0,0') {
@@ -145,8 +193,6 @@ import {looks,makeLook,validBatch,nextBatch,autoIndex} from './word-packs.js';
         css = css.replace(/@import\s+(?:url\(\s*(?:"([^"]+)"|'([^']+)'|([^\s)]+))\s*\)|"([^"]+)"|'([^']+)')[^;]*;/gi,
           (_,a,b,c,d,e) => { imports.push(urlOf(a||b||c||d||e,base)); return ''; });
         for (const child of imports) await parseSheet(child,false);
-        const sheet = new win.CSSStyleSheet();
-        sheet.replaceSync(css);
         function collect(rules) {
           for (const rule of rules) {
             if (rule.type === win.CSSRule.FONT_FACE_RULE) {
@@ -169,7 +215,20 @@ import {looks,makeLook,validBatch,nextBatch,autoIndex} from './word-packs.js';
             } else if (rule.cssRules) collect(rule.cssRules);
           }
         }
-        collect(sheet.cssRules);
+        if(typeof win.CSSStyleSheet?.prototype?.replaceSync==='function'){
+          const sheet=new win.CSSStyleSheet();
+          sheet.replaceSync(css);
+          collect(sheet.cssRules);
+        }else{
+          const style=page.createElement('style');
+          style.media='not all';
+          style.textContent=css;
+          page.head.append(style);
+          try{
+            if(!style.sheet)throw Error('浏览器无法解析字体样式表。');
+            collect(style.sheet.cssRules);
+          }finally{style.remove();}
+        }
       }
       await parseSheet(url,true);
       if (!groups.size) throw Error('链接中没有可用的字体声明，请使用字体文件或 @font-face 样式表。');
@@ -208,9 +267,7 @@ import {looks,makeLook,validBatch,nextBatch,autoIndex} from './word-packs.js';
       } catch(e) { for(const url of local.values()) win.URL.revokeObjectURL(url); throw e; }
     }
     async function fetchShard(url,signal,mode) {
-      const response=await win.fetch(url,{signal,credentials:'omit',referrerPolicy:'no-referrer',cache:mode});
-      if (!response.ok) throw Error('HTTP '+response.status);
-      const blob=await response.blob();
+      const {data:blob}=await fontResponse(url,signal,mode);
       const header=new Uint8Array(await blob.slice(0,4).arrayBuffer());
       const signature=String.fromCharCode(...header);
       if (!['wOF2','wOFF','OTTO','true','ttcf'].includes(signature) && header.join(',')!=='0,1,0,0') {
@@ -235,7 +292,7 @@ import {looks,makeLook,validBatch,nextBatch,autoIndex} from './word-packs.js';
       return missing;
     }
     let warmId='', warmTimer, warmController, caching=Promise.resolve();
-    try { warmId=win.localStorage.getItem(storeKey+'-warm') ?? warmId; } catch (_) {}
+    try { warmId=prefs.getItem(storeKey+'-warm') ?? warmId; } catch (_) {}
     function stopWarm() {
       win.clearTimeout(warmTimer);
       warmController?.abort();
@@ -260,7 +317,7 @@ import {looks,makeLook,validBatch,nextBatch,autoIndex} from './word-packs.js';
     }
     let activeRepair;
     function makeRepair(entry, specs, faces, family, applied) {
-      const job=new win.AbortController(), attempts=new WeakMap();
+      const job=new win.AbortController(), attempts=new WeakMap(),errors=new WeakMap();
       let tail=Promise.resolve();
       function retry(face) {
         if(attempts.has(face)) return attempts.get(face);
@@ -279,7 +336,7 @@ import {looks,makeLook,validBatch,nextBatch,autoIndex} from './word-packs.js';
               if(applied)applied();else if(alias===family) { usedFaces=faces.slice(); paint(); }
               try { await fileStore('put',['remote-file',url],blob); } catch (_) {}
               return true;
-            } catch (_) { if(job.signal.aborted) return false; }
+            } catch (e) { if(job.signal.aborted) return false;errors.set(face,e); }
           }
           if(alias===family && !loading) {status='「'+entry.name+'」有字形未载入，已使用后备字体';render();}
           return false;
@@ -289,7 +346,7 @@ import {looks,makeLook,validBatch,nextBatch,autoIndex} from './word-packs.js';
         return tail;
       }
       for(const face of faces) face.loaded.catch(()=>retry(face));
-      return {retry,stop:()=>job.abort()};
+      return {retry,error:face=>errors.get(face),stop:()=>job.abort()};
     }
 
     const decorKey=storeKey+'-quote-v1';
@@ -297,15 +354,15 @@ import {looks,makeLook,validBatch,nextBatch,autoIndex} from './word-packs.js';
     const initialDecor={enabled:false,style:'dashed',line:'#748c80',thickness:1,alpha:32,fill:'#849e90',tint:0,gap:0,padY:0,padX:0};
     const decor={...initialDecor};
     try{
-      const own=win.localStorage.getItem(decorKey);
-      const d=own ? JSON.parse(own) : (JSON.parse(win.localStorage.getItem(storeKey+'-regions-v1')||'{}').decor||{});
+      const own=prefs.getItem(decorKey);
+      const d=own ? JSON.parse(own) : (JSON.parse(prefs.getItem(storeKey+'-regions-v1')||'{}').decor||{});
       decor.enabled=d.enabled===true;
       if(styles.includes(d.style))decor.style=d.style;
       for(const key of ['line','fill'])if(/^#[0-9a-f]{6}$/i.test(d[key]))decor[key]=d[key];
       for(const [key,min,max] of [['thickness',0.5,4],['alpha',0,100],['tint',0,100],['gap',0,8],['padY',0,10],['padX',0,12]])if(Number.isFinite(d[key]))decor[key]=Math.min(max,Math.max(min,d[key]));
     } catch(_){}
     function saveDecor(){
-      try{win.localStorage.setItem(decorKey,JSON.stringify(decor));}
+      try{prefs.setItem(decorKey,JSON.stringify(decor));}
       catch(_){status='本次装饰已生效，浏览器未能保存';render();}
     }
     let frame=0;
@@ -336,12 +393,12 @@ import {looks,makeLook,validBatch,nextBatch,autoIndex} from './word-packs.js';
     const quoteKey=storeKey+'-type-quote-v1';
     let quoteSize=100,quoteId='',nextQuote='',quoteEpoch=0,quoteRequest,quoteAsset,quoteStatus='',quoteFrame=0;
     try{
-      const saved=JSON.parse(win.localStorage.getItem(quoteKey)||'{}');
+      const saved=JSON.parse(prefs.getItem(quoteKey)||'{}');
       if(byId(saved.id))quoteId=saved.id;
       if(Number.isFinite(saved.size))quoteSize=Math.min(160,Math.max(70,Math.round(saved.size)));
     }catch(_){}
     function saveQuote(){
-      try{win.localStorage.setItem(quoteKey,JSON.stringify({id:quoteId,size:quoteSize}));}
+      try{prefs.setItem(quoteKey,JSON.stringify({id:quoteId,size:quoteSize}));}
       catch(_){quoteStatus='浏览器未能保存本次引用设置';render();}
     }
     function releaseQuote(a){
@@ -415,7 +472,7 @@ import {looks,makeLook,validBatch,nextBatch,autoIndex} from './word-packs.js';
     const inks={};
     let inkFrame=0;
     let savedInks={};
-    try{savedInks=JSON.parse(win.localStorage.getItem(inkKey)||'{}')||{};}catch(_){}
+    try{savedInks=JSON.parse(prefs.getItem(inkKey)||'{}')||{};}catch(_){}
     for(const [key,value] of Object.entries(inkDefaults)){
       const saved=savedInks[key];
       inks[key]=saved && /^#[0-9a-f]{6}$/i.test(saved.value)
@@ -424,7 +481,7 @@ import {looks,makeLook,validBatch,nextBatch,autoIndex} from './word-packs.js';
 
     const autoKey=storeKey+'-page-palette-v1';
     let autoOn=false,palette=null,watcher=null,autoTimer=0,redrawInk=null,redrawGradient=null;
-    try{autoOn=win.localStorage.getItem(autoKey)==='true';}catch(_){}
+    try{autoOn=prefs.getItem(autoKey)==='true';}catch(_){}
     const media=win.matchMedia('(prefers-color-scheme: dark)');
     let paintContext=null;
     function parseColor(value){
@@ -507,7 +564,7 @@ import {looks,makeLook,validBatch,nextBatch,autoIndex} from './word-packs.js';
 
     const sourceKey=autoKey+'-source';
     let source='page',wallVersion=0,wallURL='',wallSample=null,wallNote='',wallNodes=[];
-    try{if(win.localStorage.getItem(sourceKey)==='wall')source='wall';}catch(_){}
+    try{if(prefs.getItem(sourceKey)==='wall')source='wall';}catch(_){}
     function currentWall(){
       const nodes=['bg_custom','bg2','bg1'].map(id=>page.getElementById(id)).filter(Boolean);
       for(const node of nodes)if(!wallNodes.includes(node))watcher?.observe(node,{attributes:true,attributeFilter:['class','style','src','hidden']});
@@ -630,7 +687,7 @@ import {looks,makeLook,validBatch,nextBatch,autoIndex} from './word-packs.js';
       previewSurface();
     }
     function saveInks(){
-      try{win.localStorage.setItem(inkKey,JSON.stringify(inks));}
+      try{prefs.setItem(inkKey,JSON.stringify(inks));}
       catch(_){status='字色已生效，浏览器未能保存';render();}
     }
     function attachInks(){
@@ -650,11 +707,11 @@ import {looks,makeLook,validBatch,nextBatch,autoIndex} from './word-packs.js';
       field('auto-on').addEventListener('change',()=>{
         autoOn=field('auto-on').checked;
         syncWatch();applyInks();redrawInk();
-        try{win.localStorage.setItem(autoKey,String(autoOn));}catch(_){}
+        try{prefs.setItem(autoKey,String(autoOn));}catch(_){}
       });
       field('auto-source').addEventListener('change',()=>{
         source=field('auto-source').value==='wall'?'wall':'page';
-        try{win.localStorage.setItem(sourceKey,source);}catch(_){}
+        try{prefs.setItem(sourceKey,source);}catch(_){}
         refreshPalette();redrawInk();
       });
       field('auto-now').addEventListener('click',()=>refreshPalette(true));
@@ -675,7 +732,7 @@ import {looks,makeLook,validBatch,nextBatch,autoIndex} from './word-packs.js';
       }
       field('ink-reset').addEventListener('click',()=>{
         for(const key of Object.keys(inks)){inks[key].enabled=false;draw(key);}
-        autoOn=false;try{win.localStorage.setItem(autoKey,'false');}catch(_){}syncWatch();redrawInk();applyInks();saveInks();
+        autoOn=false;try{prefs.setItem(autoKey,'false');}catch(_){}syncWatch();redrawInk();applyInks();saveInks();
       });
     }
 
@@ -684,7 +741,7 @@ import {looks,makeLook,validBatch,nextBatch,autoIndex} from './word-packs.js';
     const initialReading={bodySizeOn:false,bodySize:18,uiSizeOn:false,uiSize:15,page:false,gradient:false,from:'#186A65',to:'#4265AD',angle:90,lineOn:false,line:1.8,paraOn:false,para:0.65};
     const reading={...initialReading};
     try{
-      const saved=JSON.parse(win.localStorage.getItem(readingKey)||'{}');
+      const saved=JSON.parse(prefs.getItem(readingKey)||'{}');
       for(const k of ['page','gradient','lineOn','paraOn','bodySizeOn','uiSizeOn'])reading[k]=saved?.[k]===true;
       for(const k of ['from','to'])if(/^#[0-9a-f]{6}$/i.test(saved?.[k]))reading[k]=saved[k].toUpperCase();
       for(const [k,min,max] of [['angle',0,360],['line',1.2,3],['para',0,2.5],['bodySize',12,36],['uiSize',12,24]])if(Number.isFinite(saved?.[k]))reading[k]=Math.max(min,Math.min(max,saved[k]));
@@ -725,7 +782,7 @@ import {looks,makeLook,validBatch,nextBatch,autoIndex} from './word-packs.js';
       function update(save){
         draw();
         syncWatch();redrawInk?.();if(!readingFrame)readingFrame=win.requestAnimationFrame(()=>{readingFrame=0;applyReading();});
-        if(save)try{win.localStorage.setItem(readingKey,JSON.stringify(reading));}
+        if(save)try{prefs.setItem(readingKey,JSON.stringify(reading));}
         catch(_){status='本次显示已更新，浏览器未能保存';render();}
       }
       selector.addEventListener('change',()=>{
@@ -1010,8 +1067,17 @@ import {looks,makeLook,validBatch,nextBatch,autoIndex} from './word-packs.js';
       }
       return result;
     }
+    const presetsKey=storeKey+'-presets';
     let memory={};
-    try{memory=JSON.parse(win.localStorage.getItem(studioKey)||'{}')||{};}catch(_){}
+    try{memory=JSON.parse(prefs.getItem(studioKey)||'{}')||{};}catch(_){}
+    // Keep the rarely changed preset library out of routine edits.
+    const savedPresets=prefs.getItem(presetsKey);
+    if(savedPresets!==null)memory.presets=JSON.parse(savedPresets);
+    else if(Array.isArray(memory.presets)){
+      const {presets,...settings}=memory;
+      prefs.setItem(presetsKey,JSON.stringify(presets));
+      prefs.setItem(studioKey,JSON.stringify(settings));
+    }
     let extras=cleanOptions(memory.extras);
     const stars=new Set((Array.isArray(memory.stars)?memory.stars:[]).filter(byId));
     const presets=(Array.isArray(memory.presets)?memory.presets:[]).filter(p=>p?.data&&typeof p.name==='string'&&typeof p.id==='string');
@@ -1025,9 +1091,13 @@ import {looks,makeLook,validBatch,nextBatch,autoIndex} from './word-packs.js';
       lastNote=message;
       if(ui)gx('notice').textContent=message;
     }
-    function persist(){
+    function studioData(){
+      return {extras,plus,recent,groups:[...groups],stars:[...stars],bindings:[...bindings],clock,baseline};
+    }
+    function persist(savePresets=false){
       try{
-        win.localStorage.setItem(studioKey,JSON.stringify({extras,plus,recent,groups:[...groups],stars:[...stars],presets,bindings:[...bindings],clock,baseline}));
+        if(savePresets)prefs.setItem(presetsKey,JSON.stringify(presets));
+        prefs.setItem(studioKey,JSON.stringify(studioData()));
         return true;
       }catch(_){note('本机存储空间不足，本次设置未保存。');return false;}
     }
@@ -1161,7 +1231,7 @@ import {looks,makeLook,validBatch,nextBatch,autoIndex} from './word-packs.js';
     }
     const past=[],future=[],prevKey=storeKey+'-previous';
     let current,previous,travel=false;
-    try{previous=JSON.parse(win.localStorage.getItem(prevKey));}catch{}
+    try{previous=JSON.parse(prefs.getItem(prevKey));}catch{}
     function historyState(){
       if(!panelUI||!ui)return;
       pt('undo').disabled=travel||!past.length;pt('redo').disabled=travel||!future.length;
@@ -1169,7 +1239,7 @@ import {looks,makeLook,validBatch,nextBatch,autoIndex} from './word-packs.js';
     }
     function savePrevious(p){
       previous=p;
-      try{win.localStorage.setItem(prevKey,JSON.stringify(previous));}catch{}
+      try{prefs.setItem(prevKey,JSON.stringify(previous));}catch{}
     }
     function remember(){
       if(!panelUI||closed||travel||restoring||loading||quoteRequest)return;
@@ -1215,26 +1285,42 @@ import {looks,makeLook,validBatch,nextBatch,autoIndex} from './word-packs.js';
       if(!id||!ui)return;
       recent=[id,...recent.filter(n=>n!==id)].slice(0,20);persist();
     }
-    function forget(ids){
-      for(const id of ids){
-        stars.delete(id);
-        for(const k of Object.keys(ranges))if(extras[k]===id)extras[k]='';
-        for(const r of allRules(plus))if(r.font===id)r.font='';
-        for(const [key,a] of extraFonts)if(a.id===id)discard(key);
-      }
-      recent=recent.filter(byId);
-      for(const [name,list] of groups)groups.set(name,list.filter(byId));
-      syncWords();persist();paintStudio();panelUI?.rules();
+    function fontInUse(id){
+      return id===activeId||id===quoteId||Object.keys(ranges).some(k=>extras[k]===id)||
+        allRules(plus).some(r=>r.font===id);
     }
     async function removeFonts(ids){
-      if(loading||batchJob||restoring)throw Error('请等待导入或切换完成');
-      const del=state.entries.filter(e=>ids.includes(e.id));
-      commit(state.entries.filter(e=>!ids.includes(e.id)),ids.includes(state.active)?'':state.active);
-      forget(ids);
-      if(ids.includes(activeId)){release();paint();choice='';}
-      if(ids.includes(quoteId)||ids.includes(nextQuote))await chooseQuote('');
-      render();
-      for(const item of del)if(item.kind==='file')await fileStore('delete',item.id);
+      if(loading||batchJob||restoring||quoteRequest||travel)throw Error('请等待导入或切换完成');
+      const requested=new Set(ids);
+      const del=state.entries.filter(e=>requested.has(e.id)&&!builtins.some(b=>b.id===e.id));
+      if(!del.length)throw Error('请选择已导入的字体。');
+      const removed=new Set(del.map(e=>e.id)),keep=id=>!removed.has(id);
+      const next={...state,entries:state.entries.filter(e=>keep(e.id)),active:keep(state.active)?state.active:''};
+      const studio=clone(studioData());
+      studio.recent=recent.filter(keep);
+      studio.stars=studio.stars.filter(keep);
+      studio.groups=studio.groups.map(([name,list])=>[name,list.filter(keep)]);
+      for(const k of Object.keys(ranges))if(removed.has(studio.extras[k]))studio.extras[k]='';
+      for(const r of allRules(studio.plus))if(removed.has(r.font))r.font='';
+      const values=new Map([[storeKey,JSON.stringify(next)],[studioKey,JSON.stringify(studio)]]);
+      if(removed.has(quoteId))values.set(quoteKey,JSON.stringify({id:'',size:quoteSize}));
+      const sheet=ui.querySelector('.sheet');
+      sheet.inert=true;restoring=true;
+      try{
+        // Publish the new library only after all dependent settings have committed.
+        await prefs.replace(values);
+        state=next;recent=studio.recent;extras=studio.extras;plus=studio.plus;
+        for(const id of removed)stars.delete(id);
+        for(const [name,list] of studio.groups)groups.set(name,list);
+        for(const [key,a] of extraFonts)if(removed.has(a.id))discard(key);
+        if(removed.has(activeId)){++request;controller?.abort();release();paint();choice='';}
+        if(removed.has(quoteId))await chooseQuote('');
+        status='已移除 '+del.length+' 款字体';
+        syncWords();paintStudio();render();panelUI?.draw();panelUI?.rules();
+        const files=del.filter(e=>e.kind==='file').map(e=>e.id);
+        if(files.length)try{await fileStore('deleteMany',files);}
+        catch{return '字体库已更新，但本机文件未能清理。';}
+      }finally{sheet.inert=false;restoring=false;}
     }
     let previewPage=null;
     function extraPanel(){
@@ -1253,7 +1339,7 @@ import {looks,makeLook,validBatch,nextBatch,autoIndex} from './word-packs.js';
       library=gallery(ui,{
         entries,stars,groups:()=>groups,recent:()=>recent,persist,active:()=>activeId,status:()=>status,visible:()=>dialog.open,
         star(ids,on){for(const id of ids)on?stars.add(id):stars.delete(id);persist();shownPicker=null;render();},
-        remove:removeFonts,use:async id=>{if(restoring||batchJob)return;await select(id);remember();},
+        remove:removeFonts,inUse:fontInUse,use:async id=>{if(restoring||batchJob)return;await select(id);remember();},
         free:key=>discard(key),
         async preview(key,id,el){
           await loadExtra(key,id);
@@ -1278,31 +1364,27 @@ import {looks,makeLook,validBatch,nextBatch,autoIndex} from './word-packs.js';
     function backupData(){
       return clone({format:'PuppyType/1',entries:state.entries,current:snapshot(),stars:[...stars],recent,groups:[...groups],presets,bindings:[...bindings],clock,warm:warmId,baseline});
     }
-    function install(data){
+    async function install(data){
       const {entries}=data;
       // Validate all references against the incoming library before writing anything.
       const oldState=state;
-      let next,clean;
+      let next,clean,nextPresets;
       state={...state,entries};
       try{
         next=sanitize(data.current);
+        nextPresets=data.presets.map(p=>({...p,data:sanitize(p.data)}));
         clean={extras:next.extras,plus:next.plus,stars:data.stars,groups:data.groups,recent:data.recent,
-          presets:data.presets.map(p=>({...p,data:sanitize(p.data)})),bindings:data.bindings,clock:data.clock,
+          bindings:data.bindings,clock:data.clock,
           baseline:data.baseline?sanitize(data.baseline):null};
       }finally{state=oldState;}
       const values=new Map([
         [storeKey,JSON.stringify({entries,active:next.active,weight:next.weight})],
+        [presetsKey,JSON.stringify(nextPresets)],
         [studioKey,JSON.stringify(clean)],[quoteKey,JSON.stringify({id:next.quoteId,size:next.quoteSize})],
         [autoKey,String(next.autoOn)],[sourceKey,next.source],[inkKey,JSON.stringify(next.inks)],
         [readingKey,JSON.stringify(next.reading)],[decorKey,JSON.stringify(next.decor)],[storeKey+'-warm',data.warm||''],[prevKey,'null']
       ]);
-      const before=new Map([...values.keys()].map(k=>[k,win.localStorage.getItem(k)]));
-      try{for(const [k,v] of values)win.localStorage.setItem(k,v);}
-      catch(e){
-        for(const k of before.keys())win.localStorage.removeItem(k);
-        for(const [k,v] of before)if(v!=null)win.localStorage.setItem(k,v);
-        throw e;
-      }
+      await prefs.replace(values);
     }
     function attachBackup(){
       const signal=backupJob.signal,point=['puppy-restore','last'];
@@ -1338,7 +1420,7 @@ import {looks,makeLook,validBatch,nextBatch,autoIndex} from './word-packs.js';
             await fileStore('put',point,copy);
           }
           signal.throwIfAborted();
-          install(next);installed=true;
+          await install(next);installed=true;
           const keep=new Set(next.entries.map(e=>e.id));
           for(const e of old.entries)if(e.kind==='file'&&!keep.has(e.id))await fileStore('delete',e.id).catch(()=>{});
           if(!signal.aborted)restart(true,'已恢复备份'+(next.missing.length?'，跳过 '+next.missing.length+' 款本机字体':''));
@@ -1392,6 +1474,14 @@ import {looks,makeLook,validBatch,nextBatch,autoIndex} from './word-packs.js';
       extraFonts.delete(key);
       releaseQuote(asset);
     }
+    function includesPoint(spec,points){
+      return !spec.desc.unicodeRange||spec.desc.unicodeRange.split(',').some(range=>{
+        const m=/U\+([\da-f?]+)(?:-([\da-f]+))?/i.exec(range);
+        if(!m)return true;
+        const lo=parseInt(m[1].replaceAll('?','0'),16),hi=parseInt(m[2]||m[1].replaceAll('?','F'),16);
+        return points.some(p=>p>=lo&&p<=hi);
+      });
+    }
     async function loadExtra(key,id){
       if(extraFonts.get(key)?.id===id)return;
       const tile=key.startsWith('tile')||key.startsWith('proof-');
@@ -1418,12 +1508,7 @@ import {looks,makeLook,validBatch,nextBatch,autoIndex} from './word-packs.js';
         if(key.startsWith('tile')){
           const sample=pt('sample')?.value||'山月照归人 Aa 123';
           const points=Array.from(sample,c=>c.codePointAt(0));
-          specs=specs.filter(s=>!s.desc.unicodeRange||s.desc.unicodeRange.split(',').some(range=>{
-            const m=/U\+([\da-f?]+)(?:-([\da-f]+))?/i.exec(range);
-            if(!m)return true;
-            const lo=parseInt(m[1].replaceAll('?','0'),16),hi=parseInt(m[2]||m[1].replaceAll('?','F'),16);
-            return points.some(p=>p>=lo&&p<=hi);
-          }));
+          specs=specs.filter(s=>includesPoint(s,points));
         }
         if(ranges[key]){
           specs=specs.map(s=>({...s,desc:{...s.desc,unicodeRange:restrictRange(s.desc.unicodeRange,key)}})).filter(s=>s.desc.unicodeRange);
@@ -1527,8 +1612,8 @@ import {looks,makeLook,validBatch,nextBatch,autoIndex} from './word-packs.js';
         Object.assign(reading,p.reading);Object.assign(decor,p.decor);Object.assign(inks,p.inks);
         extras=p.extras;plus=p.plus;autoOn=p.autoOn;source=p.source;quoteSize=p.quoteSize;
         commit(state.entries,state.active,p.weight);
-        win.localStorage.setItem(readingKey,JSON.stringify(reading));
-        win.localStorage.setItem(autoKey,String(autoOn));win.localStorage.setItem(sourceKey,source);
+        prefs.setItem(readingKey,JSON.stringify(reading));
+        prefs.setItem(autoKey,String(autoOn));prefs.setItem(sourceKey,source);
         saveDecor();saveInks();persist();
         typography.setWeight(state.weight);typography.setQuoteSize(quoteSize);
         displayDecor();applyReading();applyInks();syncWatch();refreshPalette();syncMix();syncWords();paintStudio();restoreFields();panelUI?.draw();panelUI?.rules();
@@ -1629,7 +1714,7 @@ import {looks,makeLook,validBatch,nextBatch,autoIndex} from './word-packs.js';
     function addPreset(name,data){
       const id=Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,7);
       presets.push({id,name,data});chosen=id;
-      if(!persist()){presets.pop();throw Error('保存空间不足');}
+      if(!persist(true)){presets.pop();throw Error('保存空间不足');}
       drawPresets();gx('presetName').value='';
     }
     function shareCode(){
@@ -1749,20 +1834,24 @@ import {looks,makeLook,validBatch,nextBatch,autoIndex} from './word-packs.js';
       const picked=()=>presets.find(p=>p.id===chosen);
       const name=()=>gx('presetName').value.trim().slice(0,48);
       const notifyPreset=msg=>{gx('presetNote').textContent=msg;};
+      const notifySaved=async msg=>{
+        const el=gx('presetNote');
+        if(el)el.textContent=await prefs.flush()?msg:'更改仅在当前页面生效，请导出备份。';
+      };
       on('save',()=>{
-        try{addPreset(name()||'搭配 '+(presets.length+1),snapshot());notifyPreset('已保存「'+picked().name+'」');}catch(e){notifyPreset(e.message);}
+        try{addPreset(name()||'搭配 '+(presets.length+1),snapshot());notifySaved('已保存「'+picked().name+'」');}catch(e){notifyPreset(e.message);}
       });
       on('overwrite',()=>{
         const p=picked();if(!p||!win.confirm('用当前搭配更新「'+p.name+'」？'))return;
         p.data=snapshot();p.name=name()||p.name;
-        if(persist()){gx('presetName').value='';drawPresets();notifyPreset('已更新「'+p.name+'」');}
+        if(persist(true)){gx('presetName').value='';drawPresets();notifySaved('已更新「'+p.name+'」');}
       });
       on('delete',()=>{
         const p=picked();if(!p||!win.confirm('删除「'+p.name+'」并解除相关绑定？'))return;
         presets.splice(presets.indexOf(p),1);
         for(const [k,id] of bindings)if(id===p.id)bindings.delete(k);
         for(const k of ['day','night'])if(clock[k]===p.id)clock[k]='';
-        persist();drawPresets();evaluate();notifyPreset('已删除预设');
+        persist(true);drawPresets();evaluate();notifySaved('已删除预设');
       });
       on('use',()=>{const p=picked();if(p)void applySnapshot(p.data,p.name);});
       on('export',async()=>{
@@ -1774,7 +1863,7 @@ import {looks,makeLook,validBatch,nextBatch,autoIndex} from './word-packs.js';
         try{
           const {data,missing}=decodeCode(gx('code').value);
           addPreset(name()||'分享搭配 '+(presets.length+1),data);
-          notifyPreset(missing.length?'已导入。以下字体暂用默认字体：'+missing.join('、'):'已导入，点击「应用」试用。');
+          notifySaved(missing.length?'已导入。以下字体暂用默认字体：'+missing.join('、'):'已导入，点击「应用」试用。');
         }catch(e){notifyPreset(e.message);}
       });
       on('bind',()=>{
@@ -1845,8 +1934,10 @@ import {looks,makeLook,validBatch,nextBatch,autoIndex} from './word-packs.js';
       loading=false; status=message; render();remember();
     }
     function failure(e) {
-      if (e instanceof TypeError || e.name === 'TypeError' || e.name === 'NetworkError') {
-        return '字体加载失败，请检查链接是否可访问，以及字体站是否允许跨域加载。';
+      if (e.name==='NetworkError')return '浏览器未能加载字体，请检查字体文件和网络连接。';
+      if (e.name==='TypeError') {
+        console.warn('[PuppyType] 字体处理失败',e);
+        return '浏览器未能处理字体，请检查字体格式或更新浏览器。';
       }
       return e.message || '字体加载失败。';
     }
@@ -1868,12 +1959,20 @@ import {looks,makeLook,validBatch,nextBatch,autoIndex} from './word-packs.js';
         }
         try {
           for (const face of faces) page.fonts.add(face);
-          if (importing || entry.kind==='file') {
-            const probe=faces.find(face=>face.style==='normal') || faces[0];
-            try { await probe.load(); }
-            catch(error) {
-              if (!repair || token!==request || !await repair.retry(probe)) throw error;
+          if (importing || entry.kind==='file'||entry.kind==='builtin') {
+            // Validate one common Chinese shard before replacing a working font.
+            const index=entry.kind==='builtin'?specs.findIndex(s=>includesPoint(s,[0x4e00])):-1;
+            const probe=faces[index]||faces.find(face=>face.style==='normal')||faces[0];
+            let timer;
+            try {
+              await Promise.race([probe.load(),new Promise((_,reject)=>{
+                timer=win.setTimeout(()=>reject(Error('字体加载超时。')),12000);
+              })]);
             }
+            catch(error) {
+              if (!repair || token!==request)throw error;
+              if(!await repair.retry(probe))throw repair.error(probe)||error;
+            }finally{win.clearTimeout(timer);}
             if (token!==request) return;
           }
 
@@ -1936,13 +2035,24 @@ import {looks,makeLook,validBatch,nextBatch,autoIndex} from './word-packs.js';
           await use(entry,[{src:data,desc:{}}],token,false);
           return;
         }
-        const groups=await readFontSource(entry.url,controller.signal);
-        if(token!==request) return;
-        // Some single-family sources use a localized family name.
-        const specs=groups.get(entry.family) || (entry.kind==='builtin' && groups.size===1 ? groups.values().next().value : null);
-        if(!specs) throw Error('来源中的字体名称已变化，请重新导入。');
-        await use(entry,specs,token,false);
-      } catch(e) { if (token===request) choice=activeId; finish(token,failure(e)); }
+        for(const refresh of [false,true]){
+          const groups=await readFontSource(entry.url,controller.signal,refresh);
+          if(token!==request)return;
+          const specs=groups.get(entry.family) || (entry.kind==='builtin' && groups.size===1 ? groups.values().next().value : null);
+          if(!specs)throw Error('来源中的字体名称已变化，请重新导入。');
+          try{return await use(entry,specs,token,false);}
+          catch(e){
+            if(token!==request)return;
+            // A stale cached stylesheet may still point at retired font files.
+            if(refresh||entry.kind!=='builtin'||![404,410].includes(e.status))throw e;
+          }
+        }
+      } catch(e) {
+        if(token!==request)return;
+        choice=activeId;
+        const name=byId(id)?.name;
+        finish(token,(name?'「'+name+'」':'')+failure(e)+(activeId?' 已保留当前字体。':''));
+      }
     }
     let batchJob=null;
     const batchFile=()=>pickedFiles.length>1 || /\.zip$/i.test(pickedFiles[0]?.name||'');
@@ -2213,7 +2323,7 @@ import {looks,makeLook,validBatch,nextBatch,autoIndex} from './word-packs.js';
       warm.value=warmId;
       warm.addEventListener('change',()=>{
         warmId=warm.value;
-        try { win.localStorage.setItem(storeKey+'-warm',warmId); } catch (_) {}
+        try { prefs.setItem(storeKey+'-warm',warmId); } catch (_) {}
         scheduleWarm();
       });
       typography.attach(root); paint(); render();attachStudio();
@@ -2248,15 +2358,8 @@ import {looks,makeLook,validBatch,nextBatch,autoIndex} from './word-packs.js';
         const entry=byId(field('list').value);
         if(!entry || !win.confirm('从字体库移除「'+entry.name+'」？')) return;
         try {
-          commit(state.entries.filter(e=>e.id!==entry.id),state.active===entry.id ? '' : state.active);
-          forget([entry.id]);
-          for(const key of Object.keys(ranges))if(extras[key]===entry.id)extras[key]='';
-          for(const [k,a] of extraFonts)if(a.id===entry.id)discard(k);
-          persist();paintStudio();
-          if(quoteId===entry.id || nextQuote===entry.id)void chooseQuote('');
-          if (activeId===entry.id) {release();paint();}
-          choice=activeId;status='已移除「'+entry.name+'」';
-          if(entry.kind==='file') await fileStore('delete',entry.id);
+          const warning=await removeFonts([entry.id]);
+          status=warning||'已移除「'+entry.name+'」';
         }
         catch(e){status=failure(e);}
         render();
@@ -2749,10 +2852,9 @@ function ruleCss(sel,r){
 
   const powerKey='puppytype.enabled';
   let enabled=true,powerBox;
-  try{enabled=localStorage.getItem(powerKey)!=='false';}catch{}
   function togglePlugin(value){
     if(fonts?.locked()){if(powerBox)powerBox.checked=enabled;return;}
-    try{localStorage.setItem(powerKey,String(value));}catch{}
+    prefs.setItem(powerKey,String(value));
     restart(value);
   }
   function restart(value,notice){
@@ -2807,6 +2909,12 @@ function ruleCss(sel,r){
       doc.body.append(dialog);
       if(enabled)fonts.attach(shadow);
       else panel(shadow,{enabled:false,toggle:togglePlugin});
+      const warning=doc.createElement('div');
+      warning.id='pt-storage';
+      warning.setAttribute('role','alert');
+      warning.style.cssText='padding:6px 14px;font-size:13px;line-height:1.5;color:var(--gx-ink,#753820)';
+      shadow.querySelector('header').after(warning);
+      storageStatus(storageWarning);
       shadow.getElementById('dismiss').addEventListener('click',()=>dialog.close());
       dialog.addEventListener('click',event=>{
         if(event.target!==dialog)return;
@@ -2818,7 +2926,7 @@ function ruleCss(sel,r){
     if(!dialog.open)dialog.showModal();
     fonts?.studioOpen();
   }
-  function start(){
+  async function start(){
     if(disposed)return;
     host=window;
     doc=document;
@@ -2830,6 +2938,9 @@ function ruleCss(sel,r){
     }
     host[singleton]?.dispose();
     host[singleton]={dispose};
+    prefs=await openPreferences(host,storageStatus);
+    if(disposed){prefs.close();return;}
+    enabled=prefs.getItem(powerKey)!=='false';
     restart(enabled);
     menuStyle=doc.createElement('style');
     menuStyle.textContent=`dialog#gaga-font-dialog{position:fixed;inset:0;margin:auto;padding:0;width:min(490px, calc(100vw - 24px));height:fit-content;max-height:92vh;max-height:92dvh;max-width:calc(100vw - 24px);box-sizing:border-box;border:1px solid #bbc4b6;border-radius:19px;overflow:hidden;background:#fcfaf4;color:#202f29;box-shadow:0 16px 48px #1b2c2933;text-align:left}dialog#gaga-font-dialog::backdrop{background:rgba(17,31,27,.48)}dialog#gaga-font-dialog:not([open]){display:none}`;
@@ -2879,6 +2990,7 @@ function ruleCss(sel,r){
     if(disposed)return;
     disposed=true;
     settingsEntry?.remove();
+    prefs?.close();
     fonts?.dispose();typography?.destroy();
     dialog?.remove();
     menuEntry?.remove();

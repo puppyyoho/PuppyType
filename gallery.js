@@ -1,7 +1,9 @@
 export function gallery(root,api){
   const get=id=>root.getElementById('pt-'+id),section=get('gallery'),cards=get('cards');
   const selected=new Set();
-  let page=0,seen=[],list=[],io,active=false,queryTimer;
+  let page=0,seen=[],list=[],io,active=false,queryTimer,bulk=false,deleting=false;
+  let previousView;
+  const summary=section.querySelector('summary'),title=summary.textContent;
   const msg=t=>get('lib-msg').textContent=t;
   const button=(text,label,fn)=>{
     const b=document.createElement('button');b.textContent=text;b.type='button';b.setAttribute('aria-label',label);b.onclick=fn;return b;
@@ -14,12 +16,17 @@ export function gallery(root,api){
     el.value=[...el.options].some(o=>o.value===last)?last:'all';
   }
   function clear(){
-    clearTimeout(queryTimer);io?.disconnect();
+    clearTimeout(queryTimer);queryTimer=0;io?.disconnect();
     for(const el of seen)api.free(el.dataset.key);
     seen=[];cards.replaceChildren();
   }
   function state(){
     get('selected').textContent='已选 '+selected.size+' 款';
+    const count=bulk?selected.size:api.entries().filter(e=>e.kind!=='builtin'&&selected.has(e.id)).length;
+    get('delete').disabled=deleting||!count;
+    get('delete').textContent=deleting?'正在删除…':count?'删除选中（'+count+'）':'批量删除';
+    get('none').disabled=!selected.size;
+    get('all').disabled=!list.length;
     for(const b of get('manage').querySelectorAll('button'))b.disabled=!selected.size;
     get('ungroup').hidden=!group();
     get('delete-group').hidden=!group();
@@ -39,7 +46,7 @@ export function gallery(root,api){
     page=Math.min(page,pages-1);
     get('pages').textContent=`${list.length} 款 · ${page+1} / ${pages}`;
     get('prev').disabled=page===0;get('next').disabled=page>=pages-1;
-    if(window.IntersectionObserver)io=new IntersectionObserver(items=>{
+    if(!bulk&&window.IntersectionObserver)io=new IntersectionObserver(items=>{
       for(const {target,isIntersecting} of items){
         if(!target.isConnected)continue;
         if(isIntersecting)start(target);
@@ -48,11 +55,23 @@ export function gallery(root,api){
     },{root:root.querySelector('main'),rootMargin:'45px'});
     const sample=get('sample').value.trim()||'山月照归人 Aa 123';
     for(const [i,e] of list.slice(page*12,page*12+12).entries()){
-      const row=document.createElement('div');
-      row.className='pt-card';
       const check=document.createElement('input');check.type='checkbox';check.checked=selected.has(e.id);
       check.setAttribute('aria-label','选择 '+e.name);
-      check.onchange=()=>{if(check.checked)selected.add(e.id);else selected.delete(e.id);state();};
+      check.onchange=()=>{
+        if(check.checked)selected.add(e.id);else selected.delete(e.id);
+        check.parentElement.classList.toggle('pt-picked',check.checked);
+        state();
+      };
+      if(bulk){
+        const label=document.createElement('label'),hint=document.createElement('small');
+        label.className='pt-delete-item'+(check.checked?' pt-picked':'');
+        hint.textContent=api.inUse(e.id)?'使用中':e.kind==='file'?'本地文件':'网络字体';
+        label.append(check,document.createTextNode(e.name),hint);
+        cards.append(label);
+        continue;
+      }
+      const row=document.createElement('div');
+      row.className='pt-card';
       const body=button('', '应用 '+e.name,async()=>{
         msg('正在加载「'+e.name+'」…');
         await api.use(e.id);
@@ -70,17 +89,41 @@ export function gallery(root,api){
       row.append(check,body,star);cards.append(row);seen.push(preview);
       if(io)io.observe(preview);else start(preview);
     }
-    if(!list.length)cards.textContent='这里还没有匹配的字体。';
+    if(!list.length)cards.textContent=bulk&&!search?'还没有导入字体。内置字体不会被删除。':'这里还没有匹配的字体。';
     state();
   }
-  function close(){clear();active=false;}
+  function setBulk(on){
+    if(bulk===on)return;
+    if(on)previousView={mode:get('filter').value,query:get('search').value,page,selected:[...selected]};
+    bulk=on;
+    selected.clear();
+    if(!on)for(const id of previousView.selected)selected.add(id);
+    section.classList.toggle('pt-bulk',on);
+    summary.textContent=on?'批量删除 · 我的字体':title;
+    get('exit-bulk').hidden=!on;
+    filters();
+    get('filter').value=on?'custom':previousView.mode||'all';
+    get('search').value=on?'':previousView.query;
+    page=on?0:previousView.page;
+    msg(on?'仅列出导入的字体。可跨页勾选，点击整行即可选中。':'');
+  }
+  function close(){clear();active=false;setBulk(false);}
+  get('bulk').onclick=()=>{
+    setBulk(true);
+    if(!section.open)section.open=true;else refresh();
+    section.scrollIntoView({block:'start'});
+  };
+  get('exit-bulk').onclick=()=>{setBulk(false);refresh();section.scrollIntoView({block:'start'});};
   function refresh(){
     const available=new Set(api.entries().map(e=>e.id));
     for(const id of selected)if(!available.has(id))selected.delete(id);
     filters();show();
   }
   function complete(){selected.clear();api.persist();refresh();}
-  get('search').oninput=()=>{clearTimeout(queryTimer);queryTimer=setTimeout(()=>{page=0;show();},160);};
+  get('search').oninput=()=>{
+    clearTimeout(queryTimer);page=0;
+    if(bulk)show();else queryTimer=setTimeout(show,160);
+  };
   get('sample').oninput=e=>{
     for(const el of seen)el.textContent=e.target.value||'山月照归人 Aa 123';
     clearTimeout(queryTimer);
@@ -88,7 +131,7 @@ export function gallery(root,api){
   };
   get('filter').onchange=()=>{page=0;show();};
   for(const [id,step] of [['prev',-1],['next',1]])get(id).onclick=()=>{page+=step;show();get('search').scrollIntoView({block:'nearest'});};
-  get('all').onclick=()=>{for(const e of list)selected.add(e.id);show();};
+  get('all').onclick=()=>{if(queryTimer)show();for(const e of list)selected.add(e.id);show();};
   get('none').onclick=()=>{selected.clear();show();};
   for(const [id,on] of [['star',true],['unstar',false]])get(id).onclick=()=>{api.star(selected,on);complete();};
   get('group').onclick=()=>{
@@ -104,10 +147,25 @@ export function gallery(root,api){
     api.groups().delete(get('filter').value.slice(2));complete();
   };
   get('delete').onclick=async()=>{
-    const ids=api.entries().filter(e=>e.kind!=='builtin'&&selected.has(e.id)).map(e=>e.id);
-    if(!ids.length){msg('内置字体无法删除。');return;}
-    if(!confirm('移除选中的 '+ids.length+' 款自定义字体？此操作无法撤销。'))return;
-    try{await api.remove(ids);complete();msg('已删除 '+ids.length+' 款字体');}catch(e){msg(e.message);}
+    if(deleting)return;
+    const targets=api.entries().filter(e=>e.kind!=='builtin'&&selected.has(e.id));
+    if(!targets.length){msg('内置字体无法删除。');return;}
+    const used=targets.filter(e=>api.inUse(e.id));
+    const hidden=targets.length-list.filter(e=>e.kind!=='builtin'&&selected.has(e.id)).length;
+    const names=items=>items.slice(0,6).map(e=>e.name).join('、')+(items.length>6?' 等':'');
+    const lines=['确认删除 '+targets.length+' 款导入字体？',names(targets)];
+    if(hidden>0)lines.push('其中 '+hidden+' 款不在当前筛选结果内。');
+    if(used.length)lines.push('正在使用的字体将恢复默认或跟随全局：'+names(used));
+    if(targets.some(e=>e.kind==='file'))lines.push('将清理插件内的字体副本，保留设备上的原文件。');
+    lines.push('此操作无法撤销。');
+    if(!confirm(lines.join('\n')))return;
+    deleting=true;state();
+    try{
+      const warning=await api.remove(targets.map(e=>e.id));
+      selected.clear();refresh();
+      msg('已删除 '+targets.length+' 款字体。'+(warning||''));
+    }catch(e){msg(e.message);}
+    finally{deleting=false;state();get('lib-msg').scrollIntoView({block:'center'});}
   };
   section.addEventListener('toggle',()=>section.open?refresh():close());
   return {close,refresh,changed(){if(active)refresh();}};
