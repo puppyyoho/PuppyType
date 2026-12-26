@@ -14,6 +14,10 @@ export function features(root,api,{section,node}){
     .pt-x label{font-size:14px}.sheet .pt-x input[type=range]{accent-color:var(--pt-a)}.pt-x label select{margin-top:5px}
     .pt-x :is(button,select,input){min-width:0}.pt-x label input[type=range]{width:100%;display:block}
     .pt-x output{font-variant-numeric:tabular-nums}
+    .pt-dog-options{display:grid;grid-template-columns:minmax(0,1fr) 88px;align-items:center;gap:6px 12px}
+    .pt-dog-options label{grid-column:1}
+    .pt-dog-options aside{grid-area:1/2/3/3;display:grid;place-items:center;height:96px;border-radius:16px;background:linear-gradient(140deg,#c4b9d9,#f3d6c0)}
+    #pt-x-dog{box-sizing:border-box;border-radius:43%;padding:7%;background:linear-gradient(150deg,#fffdf5,#f3ecff);border:2px solid white;box-shadow:0 2px 0 #c2addf,0 4px 12px #30245135;object-fit:contain}
     .pt-x .pt-pairs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
     .pt-x .pt-pairs button,.pt-x .pt-line button{min-height:36px;padding:6px;font-size:13px}
     .pt-zones{display:grid;gap:0;grid-template-columns:minmax(56px,1.8fr) repeat(5,minmax(29px,1fr));align-items:center;font-size:12px;text-align:center}
@@ -46,8 +50,12 @@ export function features(root,api,{section,node}){
     slider('fade','其他段落淡化',10,85,5,'%')+slider('band','中央清晰区域',10,85,5,'%')+
     '<small>中央模式会保留与清晰区域相交的完整段落。轻点模式再点一次可取消聚焦。</small>'));
   const scroll=section('scroll','自动滚动阅读',block(
-    slider('speed','滚动速度',5,160,1,' px/秒')+field('hide','隐藏小狗悬浮按钮')+
-    '<div class="pt-line">'+btn('run','开始滚动')+btn('stop','结束')+'</div><small>轻点小狗开始滚动，再点结束。拖动可换位置。轻点正文暂停或继续，手动滑动、切到后台或打开面板时暂停。切换聊天或到底时结束。</small>'));
+    slider('speed','滚动速度',5,160,1,' px/秒')+
+    '<div class="pt-line">'+btn('run','开始滚动')+btn('stop','结束')+'</div>'+
+    '<div class="pt-dog-options">'+slider('petSize','小狗大小',36,80,2,' px')+slider('petFade','透明度',0,70,5,'%')+
+    '<aside><img id="pt-x-dog" alt="悬浮按钮预览" draggable="false"></aside></div>'+
+    field('petDock','自动贴边，3 秒后收成小条')+field('hide','隐藏小狗悬浮按钮')+
+    '<small>点小条展开，点小狗开始或结束滚动。拖动可换位置。轻点正文暂停或继续，手动滑动、切到后台或打开面板时暂停。切换聊天或到底时结束。</small>'));
   const colors=section('paint','多色渐变编辑器',block(
     '<label>作用范围<select id="pt-x-target"></select></label>'+
     '<label class="pt-check"><input type="checkbox" id="pt-x-use">启用此处的多色渐变</label>'+
@@ -73,6 +81,13 @@ export function features(root,api,{section,node}){
   const sections=[focus,scroll,colors,compat,low,diagnostics];
   const elements=new Map(sections.flatMap(s=>[...s.querySelectorAll('[id^="pt-x-"]')].map(el=>[el.id.slice(5),el])));
   const get=id=>elements.get(id);
+  const dog=get('dog');
+  dog.src=new URL('./puppy-scroll.png',import.meta.url).href;
+  function dogPreview(){
+    const {petSize,petFade}=current();
+    dog.style.width=dog.style.height=petSize+'px';
+    dog.style.opacity=1-petFade/100;
+  }
   const controls=sections.flatMap(s=>[...s.querySelectorAll('[data-tool]')]);
   const outputs=new Map(sections.flatMap(s=>[...s.querySelectorAll('[data-for]')].map(e=>[e.dataset.for,e])));
   for(const el of controls){
@@ -81,6 +96,7 @@ export function features(root,api,{section,node}){
       const val=el.type==='checkbox'?el.checked:el.type==='range'?Number(el.value):el.value;
       if(outputs.has(k))outputs.get(k).textContent=val+outputs.get(k).dataset.unit;
       set(k,val,save);
+      if(k==='petSize'||k==='petFade')dogPreview();
     };
     if(el.type==='range')el.oninput=()=>change(false);
     el.onchange=()=>change(true);
@@ -123,7 +139,7 @@ export function features(root,api,{section,node}){
     }
     for(const [el,i,j] of cells){el.checked=t.allow[i][j];el.disabled=!t.compat;}
     if(root.activeElement!==get('custom'))get('custom').value=t.custom;
-    scrollButtons();if(colors.open&&!colors.hidden)paint();
+    dogPreview();scrollButtons();if(colors.open&&!colors.hidden)paint();
   }
   let stop=0,drag=null;
   const pick=get('target'),track=get('track'),saved=get('saved');

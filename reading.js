@@ -18,7 +18,7 @@ export function gradient(p){
     [...p.stops].sort((a,b)=>a.pos-b.pos).map(s=>s.color+' '+s.pos+'%').join(',')+')';
 }
 export function defaults(){
-  return {focus:'off',fade:45,band:36,speed:32,hide:false,
+  return {focus:'off',fade:45,band:36,speed:32,hide:false,petSize:52,petFade:15,petDock:true,
     low:false,compat:false,custom:'',allow:regions.map(()=>channels.map(()=>true)),
     paints:Object.fromEntries(Object.keys(targets).map((k,i)=>[k,palette(presets[i])])),saved:[]};
 }
@@ -27,7 +27,8 @@ export function normalize(t){
   if(!t||typeof t!=='object')return v;
   const num=(x,min,max,def)=>Number.isFinite(x)?Math.max(min,Math.min(max,x)):def;
   for(const k of ['hide','low','compat'])v[k]=t[k]===true;
-  for(const [key,a,b] of [['fade',10,85],['band',10,85],['speed',5,160]])v[key]=num(t[key],a,b,v[key]);
+  v.petDock=t.petDock!==false;
+  for(const [key,a,b] of [['fade',10,85],['band',10,85],['speed',5,160],['petSize',36,80],['petFade',0,70]])v[key]=num(t[key],a,b,v[key]);
   if(['off','auto','tap'].includes(t.focus))v.focus=t.focus;
   if(validArea(t.custom))v.custom=t.custom;
   v.allow=v.allow.map((row,i)=>row.map((_,j)=>t.allow?.[i]?.[j]!==false));
@@ -61,80 +62,141 @@ function puppyButton(doc,prefs,press){
   const root=host.attachShadow({mode:'open'});
   root.innerHTML=`<style>
     :host{
-      all:initial;position:fixed;display:block;width:56px;height:56px;z-index:99999;
-      left:clamp(calc(10px + env(safe-area-inset-left)),var(--puppy-x,calc(100% - 74px)),calc(100% - 68px - env(safe-area-inset-right)));
-      top:clamp(calc(10px + env(safe-area-inset-top)),var(--puppy-y,calc(100% - 154px - env(safe-area-inset-bottom))),calc(100% - 68px - env(safe-area-inset-bottom)));
+      all:initial;position:fixed;display:block;z-index:99999;
+      --size:var(--puppy-size,52px);--height:max(48px,var(--size));--inset:10px;
+      --left:calc(var(--inset) + env(safe-area-inset-left));--right:calc(var(--inset) + env(safe-area-inset-right));
+      width:var(--size);height:var(--height);
+      left:clamp(var(--left),calc(var(--puppy-x,100%) - var(--size)/2),calc(100% - var(--size) - var(--right)));
+      top:clamp(calc(10px + env(safe-area-inset-top)),calc(var(--puppy-y,100% - 126px - env(safe-area-inset-bottom)) - var(--height)/2),calc(100% - var(--height) - 10px - env(safe-area-inset-bottom)));
     }
+    :host([data-edge=left]){left:var(--left)}
+    :host([data-edge=right]){left:auto;right:var(--right)}
+    :host([data-folded]){--inset:0px;width:26px}
     button{
       all:unset;display:grid;place-items:center;box-sizing:border-box;width:100%;height:100%;
       cursor:pointer;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;
-      -webkit-tap-highlight-color:transparent;border-radius:43%;border:2px solid white;
+      -webkit-tap-highlight-color:transparent;border-radius:43%;opacity:var(--puppy-opacity,1);
+    }
+    span{
+      position:relative;display:grid;place-items:center;box-sizing:border-box;width:var(--size);height:var(--size);
+      pointer-events:none;border-radius:43%;border:2px solid white;
       background:linear-gradient(150deg,#fffdf5 20%,#f3ecff 90%);
       box-shadow:0 2px 0 #c2addf,0 4px 12px #30245135,inset 0 0 0 1px #e8def5;
     }
     button:focus-visible{outline:3px solid #6f53b0;outline-offset:4px}
     button:active{transform:scale(.95)}
-    button[aria-pressed=true]{background:linear-gradient(140deg,#fff6cc,#ffe3ad);box-shadow:0 2px 0 #e1ac59,0 4px 12px #38271438}
-    img{width:46px;height:42px;object-fit:contain;pointer-events:none}
-    i{position:absolute;bottom:-3px;right:-4px;display:grid;place-items:center;width:18px;height:18px;
+    button[aria-pressed=true] span{background:linear-gradient(140deg,#fff6cc,#ffe3ad);box-shadow:0 2px 0 #e1ac59,0 4px 12px #38271438}
+    img{width:calc(var(--size)*.82);height:calc(var(--size)*.75);object-fit:contain;pointer-events:none}
+    i{position:absolute;bottom:-3px;right:-4px;display:grid;place-items:center;width:max(14px,calc(var(--size)*.32));aspect-ratio:1;
       border:2px solid #fff;border-radius:50%;background:#69519e;box-shadow:0 1px 4px #29194235;pointer-events:none}
     i::after{content:"";margin-left:2px;border-left:7px solid white;border-block:5px solid transparent}
     [aria-pressed=true] i{background:#d56040}
     [aria-pressed=true] i::after{width:8px;height:8px;margin:0;border:0;border-radius:2px;background:white}
+    :host([data-folded]) span{display:none}
+    :host([data-folded]) button::after{
+      content:"";width:10px;height:40px;justify-self:end;border:1px solid #fff9;border-right:0;
+      border-radius:10px 0 0 10px;box-shadow:0 2px 6px #352e5526;
+      --dot:radial-gradient(circle,#fff 1.3px,transparent 1.6px);
+      background:var(--dot) center,var(--dot) center calc(50% - 6px),var(--dot) center calc(50% + 6px) #8069b1;
+      background-size:6px 6px;background-repeat:no-repeat
+    }
+    :host([data-folded][data-edge=left]) button::after{justify-self:start;transform:scaleX(-1)}
+    :host([data-folded]) button[aria-pressed=true]::after{background-color:#da6a43}
+    @media (prefers-reduced-motion:no-preference){
+      :host([data-folded]) button{animation:slide .16s ease-out}
+      :host([data-edge=left]) button{--from:-10px}
+      @keyframes slide{from{transform:translateX(var(--from,10px))}}
+    }
     output{position:fixed;left:50%;bottom:calc(85px + env(safe-area-inset-bottom));transform:translateX(-50%);
       width:max-content;max-width:75vw;padding:8px 14px;border-radius:16px;color:white;background:#302b43ee;
       font:14px/1.5 system-ui,sans-serif;text-align:center;pointer-events:none}
     output:empty{display:none}
-  </style><button type="button"><img alt="" draggable="false"><i aria-hidden="true"></i></button><output role="status"></output>`;
+  </style><button type="button"><span><img alt="" draggable="false"><i aria-hidden="true"></i></span></button><output role="status"></output>`;
   const el=root.querySelector('button'),notice=root.querySelector('output');
   root.querySelector('img').src=new URL('./puppy-scroll.png',import.meta.url).href;
-  let pointer,moved=false,timer;
+  let pointer,moved=false,timer,idle,edge='right',folded=false,dock,size,fade,action='开始自动滚动';
   function locate(x,y){
     host.style.setProperty('--puppy-x',x+'%');
     host.style.setProperty('--puppy-y',y+'%');
   }
   try{
     const pos=JSON.parse(prefs.getItem(positionKey));
-    if(Number.isFinite(pos?.x)&&Number.isFinite(pos?.y))locate(pos.x,pos.y);
+    if(Number.isFinite(pos?.x)&&Number.isFinite(pos?.y)){
+      // Older versions saved the top left of a 56 px button.
+      const x=pos.x+(pos.center?0:2800/win.innerWidth);
+      locate(x,pos.y+(pos.center?0:2800/win.innerHeight));
+      edge=x<50?'left':'right';
+    }
   }catch{}
+  function describe(){
+    const label=folded?'展开小狗 · '+action:action;
+    el.setAttribute('aria-label',label);
+    el.title=label+' · 可拖动';
+  }
+  function fold(value){
+    folded=value;
+    host.toggleAttribute('data-folded',value);
+    describe();
+  }
+  function scheduleFold(){
+    win.clearTimeout(idle);
+    if(dock&&!pointer&&!folded)idle=win.setTimeout(()=>fold(true),3000);
+  }
+  function snap(){
+    if(dock)host.dataset.edge=edge;
+    else delete host.dataset.edge;
+    scheduleFold();
+  }
   el.onpointerdown=e=>{
     if(!e.isPrimary||e.button!==0)return;
+    win.clearTimeout(idle);
     const box=host.getBoundingClientRect();
     moved=false;
-    pointer={id:e.pointerId,x:e.clientX,y:e.clientY,left:box.left,top:box.top};
+    pointer={id:e.pointerId,x:e.clientX,y:e.clientY,cx:box.left+box.width/2,cy:box.top+box.height/2};
     el.setPointerCapture(e.pointerId);
   };
   el.onpointermove=e=>{
     if(pointer?.id!==e.pointerId)return;
     const dx=e.clientX-pointer.x,dy=e.clientY-pointer.y;
     if(!moved&&Math.hypot(dx,dy)<6)return;
-    moved=true;
-    locate(100*(pointer.left+dx)/win.innerWidth,100*(pointer.top+dy)/win.innerHeight);
+    if(!moved){moved=true;fold(false);delete host.dataset.edge;}
+    locate(100*(pointer.cx+dx)/win.innerWidth,100*(pointer.cy+dy)/win.innerHeight);
   };
   el.onlostpointercapture=el.onpointercancel=el.onpointerup=e=>{
     if(pointer?.id!==e.pointerId)return;
     pointer=null;
-    if(!moved)return;
+    if(!moved){scheduleFold();return;}
     const box=host.getBoundingClientRect();
-    const pos={x:100*box.left/win.innerWidth,y:100*box.top/win.innerHeight};
+    const pos={x:100*(box.left+box.width/2)/win.innerWidth,y:100*(box.top+box.height/2)/win.innerHeight,center:true};
+    edge=pos.x<50?'left':'right';
     locate(pos.x,pos.y);
+    snap();
     prefs.setItem(positionKey,JSON.stringify(pos));
   };
   function clear(){win.clearTimeout(timer);notice.textContent='';}
   el.onclick=e=>{
     if(moved&&e.detail)return;
     clear();
+    if(folded){fold(false);scheduleFold();return;}
+    scheduleFold();
     try{press();}
     catch(error){notice.textContent=error.message;timer=win.setTimeout(clear,2200);}
   };
   doc.body.append(host);
   return {
-    state(active,paused){
-      const label=!active?'开始自动滚动':paused?'继续自动滚动':'结束自动滚动';
-      el.setAttribute('aria-label',label);el.setAttribute('aria-pressed',String(active&&!paused));
-      el.title=label+' · 可拖动';
+    configure(t){
+      if(size===t.petSize&&fade===t.petFade&&dock===t.petDock)return;
+      size=t.petSize;fade=t.petFade;dock=t.petDock;
+      host.style.setProperty('--puppy-size',size+'px');
+      host.style.setProperty('--puppy-opacity',1-fade/100);
+      fold(false);snap();
     },
-    remove(){clear();host.remove();}
+    state(active,paused){
+      action=!active?'开始自动滚动':paused?'继续自动滚动':'结束自动滚动';
+      el.setAttribute('aria-pressed',String(active&&!paused));
+      describe();
+    },
+    remove(){clear();win.clearTimeout(idle);pointer=null;host.remove();}
   };
 }
 
@@ -294,7 +356,10 @@ export function readingTools(doc,prefs){
     }
     config=t;
     if(!chat||config.hide){button?.remove();button=null;}
-    else button??=puppyButton(doc,prefs,press);
+    else{
+      button??=puppyButton(doc,prefs,press);
+      button.configure(t);
+    }
     if(t.focus!==focusKey){detach();focusKey=t.focus;attach();bindClick();}
     label();schedule();
   }
