@@ -1,4 +1,5 @@
 import {packs,looks,makeLook} from './word-packs.js';
+import {features} from './features.js';
 export const maxRules=120;
 
 export function panel(root,api){
@@ -83,6 +84,9 @@ export function panel(root,api){
   .pt-rule select{min-width:0}
   .sheet .pt-rule .inside{padding-bottom:0}.sheet .pt-reset{font-size:13px;min-height:32px;border:0;background:transparent;color:var(--pt-a);justify-self:end;padding:3px 0}
   .sheet .pt-block output{float:right;color:var(--pt-a)}
+  .sheet .pt-size-step{display:grid;align-items:center;grid-template-columns:36px minmax(0,1fr) 36px;gap:8px;grid-column:1/-1}
+  .sheet .pt-size-step input[type=range]{grid-column:auto;min-width:0;width:100%;margin:0}
+  .sheet .pt-size-step button{font:18px/1 system-ui;min-height:36px;padding:0;touch-action:manipulation}
   .sheet main{overscroll-behavior:contain;min-height:0}.sheet .pt-rule option{color:inherit}
   @media(max-width:365px){.sheet .puppy-painter{width:49px;height:40px}.sheet header h1{font-size:17px}.sheet .pt-tools,.sheet .pt-tabs{padding-inline:7px}.sheet .pt-tools button{font-size:12px}}
   @media(max-height:520px){.sheet header{padding-block:1px}.sheet .puppy-painter{height:36px;width:46px}.sheet .pt-tabs{padding-block:1px}}
@@ -127,14 +131,42 @@ export function panel(root,api){
     <button class="primary" id="pt-adopt">将这组词加入规则</button></div>
     <small>也可自行添加，用逗号或换行分隔。长词优先，同词按顺序匹配。名字请到「名字替换」里设置。</small>
     <div id="pt-rules"></div>${button('add','＋ 新建规则')}`);
+  const readerInset=(id,label)=>`<div id="pt-${id}-row">
+    <label for="pt-${id}">${label} <output id="pt-${id}-val" for="pt-${id}"></output></label>
+    <input type="range" id="pt-${id}" min="0" max="64" step="1"></div>`;
   const focus=section('reader','专属阅读模式',`
     ${row('开启阅读模式','reading')}
     <small>临时调整阅读区，关闭后恢复原有搭配。</small>
-    <div class="pt-block">${range('正文字号','size',12,36)}${range('行高','line',1.2,3,.05)}
-    ${range('段间距','para',0,2.5,.05)}${range('左右留白','inset',0,64)}
+    <div class="pt-block"><label for="pt-size">正文字号 <output id="pt-size-val" for="pt-size"></output></label>
+    <input type="range" id="pt-size" min="12" max="36" step="0.1">${range('行高','line',1.2,3,.05)}
+    ${range('段间距','para',0,2.5,.05)}
+    ${row('左右分别调整','splitInset')}${readerInset('inset','左右留白')}
+    ${readerInset('insetLeft','左侧留白')}${readerInset('insetRight','右侧留白')}
     ${row('柔化字色','soft')}${row('弱化时间、楼层及 Token','dim')}${row('暂停装饰、渐变和关键词','simple')}</div>`);
   const guard=node('div',`${row('智能对比度保护','guard')}<select id="pt-level" aria-label="保护强度"><option value="3">轻度</option><option value="4.5">标准</option><option value="7">强力</option></select>${row('同时保护手动字色','manual')}<small>按阅读底色调整文字明暗，保留对比度足够的颜色。</small>`,'pt-block');
   root.getElementById('gaga-font-auto-now').after(guard);
+  guard.after(node('div',`${row('保留状态栏原配色','keepCardColors')}
+    <small>正文改色时，常见状态栏、折叠卡片和表格保留自己的文字颜色。</small>`,'pt-block'));
+  for(const [id,label] of [
+    ['gaga-font-read-bodySize','正文字号'],['gaga-font-read-uiSize','界面字号'],['pt-size','阅读模式正文字号'],
+    ['gx-inset','正文左右边距'],['gx-insetLeft','正文左边距'],['gx-insetRight','正文右边距'],
+    ['pt-inset','左右留白'],['pt-insetLeft','左侧留白'],['pt-insetRight','右侧留白']
+  ]){
+    const slider=id.startsWith('pt-')?focus.querySelector('#'+id):root.getElementById(id);
+    const wrapper=node('div','','pt-size-step');
+    slider.before(wrapper);
+    for(const dir of [-1,1]){
+      const key=node('button',dir<0?'−':'＋');
+      key.type='button';
+      key.setAttribute('aria-label',label+(dir<0?'减小':'增加')+' '+slider.step+' 像素');
+      key.onclick=()=>{
+        if(dir<0)slider.stepDown();else slider.stepUp();
+        slider.dispatchEvent(new Event('change',{bubbles:true}));
+      };
+      wrapper.append(key);
+    }
+    wrapper.firstChild.after(slider);
+  }
   const backup=section('backup','备份与恢复',`
     <small>轻量备份保存设置、字体列表和网络链接。完整备份另含导入的本地字体，请妥善保管。</small>
     <div class="pt-line">${button('json','导出 JSON')}${button('zip','导出 ZIP')}</div>
@@ -144,12 +176,13 @@ export function panel(root,api){
     <small role="status" id="pt-backup-msg"></small>`);
   const sections=[...main.querySelectorAll(':scope > details')];
   const [presets,type,color,quotes,roles,effects,mix,automatic,compare,appearance,imports,warm]=sections;
+  const more=features(root,api,{section,node});
   const groups=[
-    ['字体',[gallery,imports,mix,compare,warm]],
-    ['排版',[type,focus]],
-    ['美化',[color,quotes,names,words,roles,effects]],
+    ['字体',[gallery,imports,more.diagnostics,mix,compare,warm]],
+    ['排版',[type,more.dialog,more.focus,more.scroll,focus]],
+    ['美化',[color,quotes,more.colors,names,words,roles,effects]],
     ['预设',[presets,automatic]],
-    ['设置',[appearance,backup]]
+    ['设置',[more.compat,more.low,appearance,backup]]
   ];
   const proof=main.querySelector('.proof');
   const quick=root.getElementById('gx-compareNow').parentElement;
@@ -167,7 +200,7 @@ export function panel(root,api){
     if(i!==0){gallery.open=false;compare.open=false;api.hideGallery();}
     preview();
     if(i>0&&i<4&&!groups[i][1].some(n=>n.open))groups[i][1][0].open=true;
-    main.scrollTop=0;
+    main.scrollTop=0;more.monitor();
   }
   groups.forEach(([name],i)=>{const el=node('button',name);el.type='button';el.onclick=()=>tab(i);nav.append(el);});
   root.getElementById('gx-compareNow').addEventListener('click',()=>{compare.open=true;});
@@ -182,7 +215,7 @@ export function panel(root,api){
   let manualOpen=false;
   $('manual-toggle').onclick=()=>{manualOpen=!manualOpen;drawRandom();kitDraw();};
   $('shuffle').onclick=()=>{api.shuffle();api.tell('已换一批，手动规则和名字样式保持不变。');};
-  for(const id of ['regexFirst','reading','guard','keywords','randomWords','level','manual','size','line','para','inset','soft','dim','simple']){
+  for(const id of ['regexFirst','keepCardColors','reading','guard','keywords','randomWords','level','manual','size','line','para','inset','splitInset','insetLeft','insetRight','soft','dim','simple']){
     const el=$(id);
     const change=save=>{
       const value=el.type==='checkbox'?el.checked:Number(el.value);
@@ -212,13 +245,16 @@ export function panel(root,api){
       api.automaticSample(el.textContent,el.parentElement.id.slice('pt-proof-'.length))).join('');
   }
   function draw(){
+    more.draw();
     const v=api.options();
     for(const [key,value] of Object.entries(v)){
       const el=$(key);if(!el||key==='rules')continue;
       if(el.type==='checkbox')el.checked=value;
       else el.value=String(value);
-      if($(key+'-val'))$(key+'-val').textContent=value+({size:' px',line:' 倍',para:' em',inset:' px'}[key]||'');
+      if($(key+'-val'))$(key+'-val').textContent=value+({size:' px',line:' 倍',para:' em',inset:' px',insetLeft:' px',insetRight:' px'}[key]||'');
     }
+    $('inset-row').hidden=v.splitInset;
+    $('insetLeft-row').hidden=$('insetRight-row').hidden=!v.splitInset;
     $('focus').setAttribute('aria-pressed',String(v.reading));
     $('level').disabled=$('manual').disabled=!v.guard;
     drawRandom();
@@ -480,7 +516,7 @@ export function panel(root,api){
   $('add').onclick=()=>addRule(false);
   $('adopt').onclick=()=>addRule(true);
   draw();rules();tab(0);
-  return {draw,rules,tab,preview};
+  return {draw,rules,tab,preview,monitor:more.monitor,dispose:more.dispose};
 
 
 }

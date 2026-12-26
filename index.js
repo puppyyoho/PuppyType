@@ -1,3 +1,4 @@
+import {defaults as toolDefaults,normalize as normalizeTools,exclusions,gradient as gradientCss,readingTools} from './reading.js';
 import {keywordEngine,fineDecor,speakerNames} from './details.js';
 import {openPreferences} from './preferences.js';
 import {gallery} from './gallery.js';
@@ -8,6 +9,15 @@ import {looks,makeLook,validBatch,nextBatch,autoIndex} from './word-packs.js';
   'use strict';
   let host,doc,typography,fonts,shadow,dialog,menuEntry,menuStyle,settingsEntry,disposed=false;
   const singleton='__gagaFontLibraryV1';
+  // TT publishes its host identity before loading extensions. Generic Tauri
+  // bridges, user agents and localhost URLs can belong to other clients.
+  const isTT=window.__TAURI_RUNNING__===true||
+    [window.__TAURITAVERN_HOST__,window.__TAURITAVERN__].some(value=>value!==null&&typeof value==='object');
+  const messageBox=':is(.mes_text,.mes_reasoning,.mes_reasoning_content,.reasoning-content,[data-role="reasoning-content"])';
+  const cardBox=':is(details,table,aside,[role="status"],[data-status],[data-status-bar],.status,'+
+    '[class*="status" i],[id*="status" i],'+
+    '[class*="状态栏"],[id*="状态栏"],:is(div,section,article)[style*="background" i])';
+  const cards=messageBox+' '+cardBox;
   let prefs,storageWarning='';
   function storageStatus(message){
     storageWarning=message;
@@ -161,7 +171,7 @@ import {looks,makeLook,validBatch,nextBatch,autoIndex} from './word-packs.js';
         signal.removeEventListener('abort',stop);
       }
     }
-    async function readFontSource(url, signal, refresh=false) {
+    async function readFontSource(url, signal, refresh=false, save=true) {
       if (!refresh&&cache.has(url)) return cache.get(url);
       if(!refresh)try {
         const saved=await fileStore('get',['remote-css',url]);
@@ -232,6 +242,7 @@ import {looks,makeLook,validBatch,nextBatch,autoIndex} from './word-packs.js';
       }
       await parseSheet(url,true);
       if (!groups.size) throw Error('链接中没有可用的字体声明，请使用字体文件或 @font-face 样式表。');
+      if(!save)return groups;
       try { await fileStore('put',['remote-css',url],Array.from(groups)); } catch (_) {}
       cache.set(url,groups);
       return groups;
@@ -278,7 +289,7 @@ import {looks,makeLook,validBatch,nextBatch,autoIndex} from './word-packs.js';
     async function cacheShards(urls,signal) {
       let missing=0;
       for (const url of urls) {
-        if (signal.aborted) break;
+        if (signal.aborted||plus.tools.low) return urls.length;
         try {
           let blob;
           try { blob=await fetchShard(url,signal,'force-cache'); }
@@ -299,6 +310,7 @@ import {looks,makeLook,validBatch,nextBatch,autoIndex} from './word-packs.js';
     }
     function scheduleWarm() {
       stopWarm();
+      if(plus.tools.low)return;
       const entry=byId(warmId);
       if (!entry || entry.kind==='file' || warmId===activeId || win.navigator.connection?.saveData) return;
       const job=warmController=new win.AbortController();
@@ -445,7 +457,7 @@ import {looks,makeLook,validBatch,nextBatch,autoIndex} from './word-packs.js';
         showQuoteFace();
         releaseQuote(previous);
         quoteId=id;quoteStatus='';saveQuote();
-        if(stored?.missing.length)void cacheShards(stored.missing,job.signal);
+        if(stored?.missing.length&&!plus.tools.low)void cacheShards(stored.missing,job.signal);
       }catch(e){if(epoch===quoteEpoch)quoteStatus=failure(e);}
       finally{
         releaseQuote(a);
@@ -676,6 +688,77 @@ import {looks,makeLook,validBatch,nextBatch,autoIndex} from './word-packs.js';
       refreshPalette();
     }
 
+    // Only visible cards with a solid background need a local contrast check.
+    let cardChat,cardObserver,cardVisibility,cardTimer,cardInk='',cardSignature='';
+    const visibleCards=new Set(),correctedCards=new Set();
+    function resetCard(el){
+      if(correctedCards.delete(el))el.removeAttribute('data-pt-contrast');
+    }
+    function stopCards(){
+      win.clearTimeout(cardTimer);
+      cardObserver?.disconnect();cardVisibility?.disconnect();
+      cardChat=cardObserver=cardVisibility=null;cardSignature='';
+      for(const el of correctedCards)resetCard(el);
+      visibleCards.clear();
+    }
+    function checkCards(){
+      win.clearTimeout(cardTimer);
+      if(!cardChat||!visibleCards.size)return;
+      cardTimer=win.setTimeout(()=>{
+        if(closed||page.hidden)return;
+        for(const el of visibleCards)resetCard(el);
+        const changes=[];
+        const blocked=exclusions(plus.tools).color;
+        for(const el of visibleCards){
+          if(!el.isConnected||!el.matches(cards)||(blocked&&el.closest(blocked)))continue;
+          const style=win.getComputedStyle(el);
+          if(style.backgroundImage!=='none')continue;
+          const bg=parseColor(style.backgroundColor);
+          if(!bg||bg[3]<230)continue;
+          const fg=parseColor(style.color);
+          if(!fg)continue;
+          const a=lum(bg),b=lum(fg);
+          if((Math.max(a,b)+.05)/(Math.min(a,b)+.05)<3)changes.push([el,a>.18?'dark':'light']);
+        }
+        for(const [el,tone] of changes){el.dataset.ptContrast=tone;correctedCards.add(el);}
+      },90);
+    }
+    function syncCards(force=false){
+      const chat=!closed&&plus.keepCardColors&&(cardInk||extras.userOn||extras.charOn||extras.bodyGrad)
+        &&win.IntersectionObserver&&page.getElementById('chat');
+      if(!chat){if(cardChat)stopCards();return;}
+      const signature=[cardInk,extras.userOn,extras.userInk,extras.charOn,extras.charInk,extras.bodyGrad,exclusions(plus.tools).color].join('|');
+      if(chat===cardChat){
+        if(force||signature!==cardSignature)checkCards();
+        cardSignature=signature;
+        return;
+      }
+      stopCards();cardChat=chat;cardSignature=signature;
+      const observer=cardVisibility=new win.IntersectionObserver(items=>{
+        if(observer!==cardVisibility)return;
+        for(const {target,isIntersecting} of items){
+          if(isIntersecting)visibleCards.add(target);else visibleCards.delete(target);
+        }
+        checkCards();
+      });
+      function track(node,add){
+        if(node.nodeType!==1)return;
+        const update=el=>{
+          if(add)observer.observe(el);
+          else{observer.unobserve(el);visibleCards.delete(el);resetCard(el);}
+        };
+        if(node.matches(cardBox))update(node);
+        if(node.childElementCount)node.querySelectorAll(cardBox).forEach(update);
+      }
+      chat.querySelectorAll(cards).forEach(el=>observer.observe(el));
+      cardObserver=new win.MutationObserver(records=>{
+        for(const change of records){
+          for(const el of change.removedNodes)track(el,false);
+          for(const el of change.addedNodes)track(el,true);
+        }
+      });
+      cardObserver.observe(chat,{childList:true,subtree:true});
+    }
     function applyInks(){
       const enabled=autoOn && palette?{...palette.inks}:{};
       for(const [key,obj] of Object.entries(inks))if(obj.enabled)enabled[key]=obj.value;
@@ -684,6 +767,8 @@ import {looks,makeLook,validBatch,nextBatch,autoIndex} from './word-packs.js';
         for(const k of Object.keys(enabled))enabled[k]=protectColor(enabled[k],inks[k]?.enabled,k==='ui');
       }
       typography.setInks(enabled,needsPalette()?palette:null);
+      cardInk=enabled.body||'';
+      syncCards();
       previewSurface();
     }
     function saveInks(){
@@ -718,8 +803,10 @@ import {looks,makeLook,validBatch,nextBatch,autoIndex} from './word-packs.js';
       redrawInk();
       function change(key,save){
         draw(key);
-        if(!inkFrame)inkFrame=win.requestAnimationFrame(()=>{inkFrame=0;applyInks();});
-        if(save)saveInks();
+        if(save){
+          win.cancelAnimationFrame(inkFrame);inkFrame=0;
+          applyInks();saveInks();typography.commit();
+        }else if(!inkFrame)inkFrame=win.requestAnimationFrame(()=>{inkFrame=0;applyInks();});
       }
       for(const key of Object.keys(inks)){
         draw(key);
@@ -752,6 +839,9 @@ import {looks,makeLook,validBatch,nextBatch,autoIndex} from './word-packs.js';
       const r=reading.page&&palette?{...reading,from:palette.from,to:palette.to}:{...reading};
       for(const k of ['from','to'])r[k]=protectColor(r[k],!reading.page);
       if(plus.reading)Object.assign(r,{bodySizeOn:true,bodySize:plus.size,lineOn:true,line:plus.line,paraOn:true,para:plus.para,gradient:r.gradient&&!simple()});
+      const p=plus.tools.paints.quote;
+      if(p.on&&!simple()){r.gradient=true;r.image=paintImage(p);}
+      if(plus.tools.low)r.gradient=false;
       typography.setReading(r);
     }
     function attachReading(){
@@ -762,6 +852,7 @@ import {looks,makeLook,validBatch,nextBatch,autoIndex} from './word-packs.js';
         ['桃霞月白','#FFBCAD','#DBD1FF'],['薄荷冰湖','#9BE3C3','#A8D7FC']
       ];
       const ctrl=k=>field('read-'+k);
+      for(const key of ['bodySize','uiSize'])ctrl(key).step='0.1';
       const selector=ctrl('preset');
       selector.replaceChildren(option('page','跟随自动配色来源'),...presets.map(([label],i)=>option(String(i),label)),option('custom','自定义'));
       function draw(){
@@ -781,7 +872,11 @@ import {looks,makeLook,validBatch,nextBatch,autoIndex} from './word-packs.js';
       }
       function update(save){
         draw();
-        syncWatch();redrawInk?.();if(!readingFrame)readingFrame=win.requestAnimationFrame(()=>{readingFrame=0;applyReading();});
+        syncWatch();redrawInk?.();
+        if(save){
+          win.cancelAnimationFrame(readingFrame);readingFrame=0;
+          applyReading();typography.commit();
+        }else if(!readingFrame)readingFrame=win.requestAnimationFrame(()=>{readingFrame=0;applyReading();});
         if(save)try{prefs.setItem(readingKey,JSON.stringify(reading));}
         catch(_){status='本次显示已更新，浏览器未能保存';render();}
       }
@@ -828,6 +923,9 @@ import {looks,makeLook,validBatch,nextBatch,autoIndex} from './word-packs.js';
     1,
     " px"
   ],
+  "splitInset": ["左右分别调整",false],
+  "insetLeft": ["正文左边距",0,0,48,1," px"],
+  "insetRight": ["正文右边距",0,0,48,1," px"],
   "indent": [
     "首行缩进两字",
     false
@@ -1054,6 +1152,12 @@ import {looks,makeLook,validBatch,nextBatch,autoIndex} from './word-packs.js';
     const clone=value=>JSON.parse(JSON.stringify(value));
     const isHex=v=>typeof v==='string'&&/^#[0-9a-f]{6}$/i.test(v);
     const clamp=(v,min,max)=>Math.min(max,Math.max(min,v));
+    const insetKeys=['inset','splitInset','insetLeft','insetRight'];
+    function initSides(options,input){
+      for(const key of ['insetLeft','insetRight']){
+        if(!Number.isFinite(input?.[key]))options[key]=options.inset;
+      }
+    }
     function cleanOptions(input){
       const result={...defaults};
       for(const [k,[,def,a,b]] of Object.entries(schema)){
@@ -1065,6 +1169,7 @@ import {looks,makeLook,validBatch,nextBatch,autoIndex} from './word-packs.js';
         if(a==='font'&&byId(v))result[k]=v;
         if(a&&typeof a==='object'&&Object.hasOwn(a,v))result[k]=v;
       }
+      initSides(result,input);
       return result;
     }
     const presetsKey=storeKey+'-presets';
@@ -1125,14 +1230,16 @@ import {looks,makeLook,validBatch,nextBatch,autoIndex} from './word-packs.js';
     const makeRule=()=>({words:'',enabled:true,scope:'all',font:'',size:100,weight:'',mode:'solid',from:'#985264',to:'#6a658f',fill:'#edb7c7',line:'#b57582',tint:false,style:'none'});
     const nameDefaults=speaker=>({...makeRule(),speaker,words:'{{'+speaker+'}}',nickname:'',enabled:false,
       ...(speaker==='char'?{mode:'gradient',from:'#396658',to:'#526395',line:'#699888'}:{})});
-    const initialPlus={regexFirst:false,reading:false,size:19,line:2,para:.8,inset:12,soft:true,dim:true,simple:true,
+    const initialPlus={tools:toolDefaults(),regexFirst:false,keepCardColors:true,reading:false,size:19,line:2,para:.8,inset:12,splitInset:false,insetLeft:12,insetRight:12,soft:true,dim:true,simple:true,
       guard:false,level:4.5,manual:false,keywords:false,randomWords:false,wordBatch:'',rules:[],names:{char:nameDefaults('char'),user:nameDefaults('user')}};
     const allRules=options=>[...Object.values(options.names),...options.rules];
     function sanitizePlus(raw={}){
       const v=clone(initialPlus);
+      v.tools=normalizeTools(raw?.tools);
       for(const key of Object.keys(v))if(typeof v[key]==='boolean' && typeof raw?.[key]==='boolean')v[key]=raw[key];
       v.wordBatch=validBatch(raw?.wordBatch)?raw.wordBatch:v.randomWords?nextBatch():'';
-      for(const [k,a,b] of [['size',12,36],['line',1.2,3],['para',0,2.5],['inset',0,64]])if(Number.isFinite(raw?.[k]))v[k]=clamp(raw[k],a,b);
+      for(const [k,a,b] of [['size',12,36],['line',1.2,3],['para',0,2.5],['inset',0,64],['insetLeft',0,64],['insetRight',0,64]])if(Number.isFinite(raw?.[k]))v[k]=clamp(raw[k],a,b);
+      initSides(v,raw);
       if([3,4.5,7].includes(raw?.level))v.level=raw.level;
       const cleanRule=(x,r)=>{
         r.tint=x.tint===true;
@@ -1161,6 +1268,8 @@ import {looks,makeLook,validBatch,nextBatch,autoIndex} from './word-packs.js';
     let plus=sanitizePlus(memory.plus),panelUI,library,infoTimer,optionsFrame,restoring=false;
     const groups=new Map(Array.isArray(memory.groups)?memory.groups:[]);
     let recent=(memory.recent||[]).filter(byId);
+    const reader=readingTools(page);
+    let inspection,lightMode=plus.tools.low;
     const wordFonts=new Set();
     const words=keywordEngine(page,()=>win.SillyTavern?.getContext?.(),id=>{
       if(!byId(id)||wordFonts.has(id))return;
@@ -1176,7 +1285,16 @@ import {looks,makeLook,validBatch,nextBatch,autoIndex} from './word-packs.js';
       for(const id of wordFonts)if(!list.some(r=>r.enabled&&r.font===id)){
         discard('word-'+id);wordFonts.delete(id);
       }
-      if(automaticWords()||list.some(r=>r.enabled&&r.words.trim()))words.update(list,automaticWords()?plus.wordBatch:'');
+      const t=plus.tools;
+      if(lightMode!==t.low){
+        lightMode=t.low;
+        if(t.low)stopWarm();else scheduleWarm();
+        library?.close();
+        if(dialog?.open&&pt('gallery').open)library?.refresh();
+      }
+      reader.update(t);
+      if(t.split||automaticWords()||list.some(r=>r.enabled&&r.words.trim()))words.update(list,automaticWords()?plus.wordBatch:'',
+        {split:t.split,low:t.low,skip:exclusions(t).words||'',reasoning:t.compat&&t.allow[1][4]&&(automaticWords()||list.length>0),cards:cardBox});
       else words.stop();
     }
     const needsPalette=()=>autoOn||(reading.gradient&&reading.page)||plus.guard||(plus.reading&&plus.soft)||automaticWords();
@@ -1190,10 +1308,17 @@ import {looks,makeLook,validBatch,nextBatch,autoIndex} from './word-packs.js';
       const seed=soft?mixRgb(rgb,bg,.11):rgb;
       return hex(readable(seed,bg,guard?plus.level:4.5));
     }
+    function paintImage(p){
+      return gradientCss({...p,stops:p.stops.map(s=>({...s,color:protectColor(s.color,true)}))});
+    }
     function protectedExtras(){
       const x={...extras};
-      if(plus.reading)x.inset=plus.inset;
-      if(simple())Object.assign(x,{bodyGrad:false,italicGrad:false,boldGrad:false,stroke:false,shade:false,emphasis:'none'});
+      if(plus.reading)for(const key of insetKeys)x[key]=plus[key];
+      for(const key of ['body','italic','bold']){
+        const p=plus.tools.paints[key];
+        if(p.on){x[key+'Grad']=true;x[key+'Image']=paintImage(p);}
+      }
+      if(simple()||plus.tools.low)Object.assign(x,{bodyGrad:false,italicGrad:false,boldGrad:false,stroke:false,shade:false,emphasis:'none'});
       if(plus.guard||plus.reading)for(const k of ['userInk','charInk','userQInk','charQInk','bodyFrom','bodyTo','italicFrom','italicTo','boldFrom','boldTo'])x[k]=protectColor(x[k],true);
       return x;
     }
@@ -1211,7 +1336,7 @@ import {looks,makeLook,validBatch,nextBatch,autoIndex} from './word-packs.js';
     }
     function runtime(){
       const rules=activeWords().map(r=>paintedRule(r,extraFonts.get('word-'+r.font)));
-      return {regexFirst:plus.regexFirst,dim:plus.reading&&plus.dim,rules,auto:automaticWords()?automaticStyles():null};
+      return {tools:plus.tools,blocked:exclusions(plus.tools),regexFirst:plus.regexFirst,keepCardColors:plus.keepCardColors,dim:plus.reading&&plus.dim,rules,auto:automaticWords()?automaticStyles():null};
     }
     function tell(text){
       if(!ui)return;
@@ -1226,6 +1351,13 @@ import {looks,makeLook,validBatch,nextBatch,autoIndex} from './word-packs.js';
     function setPlus(key,value,save){
       if(key==='randomWords'&&value&&!plus.wordBatch)plus.wordBatch=nextBatch();
       plus[key]=value;
+      if(key==='tools'&&!save){
+        if(!optionsFrame)optionsFrame=win.requestAnimationFrame(()=>{
+          optionsFrame=0;reader.update(plus.tools);applyReading();paintStudio();
+        });
+        return;
+      }
+      if(key==='inset')plus.insetLeft=plus.insetRight=value;
       if(save){persist();effectUpdate();remember();}
       else if(!optionsFrame)optionsFrame=win.requestAnimationFrame(()=>{optionsFrame=0;effectUpdate();});
     }
@@ -1263,7 +1395,7 @@ import {looks,makeLook,validBatch,nextBatch,autoIndex} from './word-packs.js';
     }
     async function reset(key){
       const p=snapshot(),x=p.extras;
-      const keys={type:['tracking','indent','inset','strict'],appearance:['panel'],mix:Object.keys(ranges),
+      const keys={type:['tracking','indent',...insetKeys,'strict'],appearance:['panel'],mix:Object.keys(ranges),
         roles:Object.keys(x).filter(k=>/^(user|char)/.test(k)),
         effects:Object.keys(x).filter(k=>/^(shade|blur|offset|stroke|emphasis|markColor|markAlpha|body|italic|bold)/.test(k))};
       for(const k of keys[key]||[])x[k]=defaults[k];
@@ -1274,10 +1406,10 @@ import {looks,makeLook,validBatch,nextBatch,autoIndex} from './word-packs.js';
         for(const k of ['from','to','gradient','page','angle'])p.reading[k]=initialReading[k];
       }
       if(key==='color'){
-        p.autoOn=false;p.source='page';
+        p.autoOn=false;p.source='page';p.plus.keepCardColors=true;
         for(const k of Object.keys(inkDefaults))p.inks[k]={enabled:false,value:inkDefaults[k]};
       }
-      const fields={color:['guard','level','manual'],names:['names'],words:['keywords','randomWords','rules'],focus:['reading','size','line','para','inset','soft','dim','simple']};
+      const fields={color:['guard','level','manual'],names:['names'],words:['keywords','randomWords','rules'],focus:['reading','size','line','para',...insetKeys,'soft','dim','simple']};
       for(const k of fields[key]||[])p.plus[k]=clone(initialPlus[k]);
       await applySnapshot(p,'本项默认值');remember();tell('本项已重置，可撤销');
     }
@@ -1326,6 +1458,8 @@ import {looks,makeLook,validBatch,nextBatch,autoIndex} from './word-packs.js';
     function extraPanel(){
       const entries=()=>[...builtins,...state.entries];
       panelUI=panel(ui,{enabled:true,toggle:togglePlugin,reset,history,tell,makeRule,set:setPlus,options:()=>plus,entries,hideGallery:()=>library?.close(),
+        reader,inspect,cancelInspection:()=>inspection?.abort(),
+        scroll(){reader.update(plus.tools);if(reader.running())reader.resume();else reader.start();dialog.close();},
         speakerNames:()=>speakerNames(win.SillyTavern?.getContext?.()),
         shuffle:()=>setPlus('wordBatch',nextBatch(plus.wordBatch),true),
         automaticSample:(word,id)=>typography.wordPreview(id,automaticStyles()[autoIndex(word,plus.wordBatch)]),
@@ -1342,6 +1476,7 @@ import {looks,makeLook,validBatch,nextBatch,autoIndex} from './word-packs.js';
         remove:removeFonts,inUse:fontInUse,use:async id=>{if(restoring||batchJob)return;await select(id);remember();},
         free:key=>discard(key),
         async preview(key,id,el){
+          if(plus.tools.low)return;
           await loadExtra(key,id);
           const a=extraFonts.get(key);
           if(el.isConnected&&a?.id===id&&a.ready)el.style.setProperty('font-family','"'+a.name+'",system-ui','important');
@@ -1463,10 +1598,11 @@ import {looks,makeLook,validBatch,nextBatch,autoIndex} from './word-packs.js';
         faces.push(...a.faces);
         if(ranges[key])mix.push(a.name);else if(!key.startsWith('word-'))demo[key]=a.name;
       }
-      const custom=mix.length||demo.a||demo.b||demo.c||extras.tracking||extras.inset||extras.indent||extras.strict||
+      const custom=Object.values(plus.tools.paints).some(p=>p.on)||mix.length||demo.a||demo.b||demo.c||extras.tracking||extras.inset||extras.splitInset||extras.indent||extras.strict||
         extras.shade||extras.stroke||extras.marks!=='default'||extras.emphasis!=='none'||
         extras.bodyGrad||extras.italicGrad||extras.boldGrad||extras.userOn||extras.userQOn||extras.charOn||extras.charQOn;
       typography.setStudio(custom||plus.reading?protectedExtras():null,mix,demo,faces,runtime());
+      syncCards();
     }
     function discard(key){
       const asset=extraFonts.get(key);
@@ -1682,23 +1818,35 @@ import {looks,makeLook,validBatch,nextBatch,autoIndex} from './word-packs.js';
     function checkRole(){
       if(closed)return;
       win.clearTimeout(roleTimer);
-      roleTimer=win.setTimeout(()=>{connectChat();evaluate();syncWords();panelUI?.preview();},180);
+      roleTimer=win.setTimeout(()=>{
+        if(closed||(isTT&&page.hidden))return;
+        connectChat();evaluate();syncWords();panelUI?.preview();
+        if(isTT){mountEntries();recoverView();}
+        else syncCards(true);
+      },180);
     }
     function connectChat(){
       if(detachChat)return;
       try{
         const ctx=win.SillyTavern?.getContext?.();
         const bus=ctx?.eventSource;
-        const type=ctx?.eventTypes?.CHAT_CHANGED||ctx?.event_types?.CHAT_CHANGED;
-        if(bus&&type){
-          bus.on(type,checkRole);detachChat=()=>bus.removeListener?.(type,checkRole)||bus.off?.(type,checkRole);
-          return;
-        }
+        const types=ctx?.eventTypes||ctx?.event_types;
+        if(!bus?.on||!types?.CHAT_CHANGED)return;
+        const events=new Set([types.CHAT_CHANGED]);
+        if(isTT)for(const type of [types.APP_READY,types.EXTENSION_SETTINGS_LOADED])if(type)events.add(type);
+        const hooks=[...events].map(type=>[type,checkRole]);
+        hooks.push([types.CHAT_CHANGED,()=>{reader.stop();words.generating(false);}],
+          [types.GENERATION_STARTED,()=>words.generating(true)],[types.GENERATION_ENDED,()=>words.generating(false)],
+          [types.GENERATION_STOPPED,()=>words.generating(false)]);
+        detachChat=()=>{for(const [type,fn] of hooks)if(type)(bus.removeListener||bus.off)?.call(bus,type,fn);};
+        for(const [type,fn] of hooks)if(type)bus.on(type,fn);
       }catch(_){}
     }
     function onVisibility(){if(!page.hidden)checkRole();}
     function fallbackChange(e){
-      if(!detachChat&&bindings.size&&e.target?.closest?.('.character_select,.group_select,#option_select_chat,#options_select_chat,.select_chat_block'))checkRole();
+      if(!detachChat&&e.target?.closest?.('.character_select,.group_select,#option_select_chat,#options_select_chat,.select_chat_block')){
+        reader.stop();words.generating(false);checkRole();
+      }
     }
     function drawPresets(){
       if(!ui)return;
@@ -1755,6 +1903,7 @@ import {looks,makeLook,validBatch,nextBatch,autoIndex} from './word-packs.js';
     }
     function drawExtras(){
       if(!ui)return;
+      gx('inset').closest('.setting-range').hidden=extras.splitInset;
       for(const el of ui.querySelectorAll('[data-opt]')){
         const k=el.dataset.opt,v=extras[k];
         if(el.type==='checkbox')el.checked=v;
@@ -1801,12 +1950,21 @@ import {looks,makeLook,validBatch,nextBatch,autoIndex} from './word-packs.js';
     }
     function attachStudio(){
       const on=(id,fn,event='click')=>gx(id).addEventListener(event,fn);
+      const inset=gx('inset').closest('.setting-range');
+      inset.insertAdjacentHTML('beforebegin','<label class="enable-decor"><input type="checkbox" id="gx-splitInset" data-opt="splitInset">左右分别调整</label>');
+      inset.insertAdjacentHTML('afterend',['insetLeft','insetRight'].map(key=>{
+        const [label,,min,max,step]=schema[key];
+        return `<div class="setting-range" data-when="splitInset">
+          <label for="gx-${key}">${label}</label><output id="gx-show-${key}" for="gx-${key}"></output>
+          <input type="range" id="gx-${key}" data-opt="${key}" min="${min}" max="${max}" step="${step}"></div>`;
+      }).join(''));
       gx('notice').textContent=lastNote;
       drawExtras();drawPresets();drawStar();watchTheme();
       for(const el of ui.querySelectorAll('[data-opt]')){
         const key=el.dataset.opt;
         const read=save=>{
           extras[key]=el.type==='checkbox'?el.checked:el.type==='range'?Number(el.value):el.value;
+          if(key==='inset')extras.insetLeft=extras.insetRight=extras.inset;
           if(key.endsWith('Ink'))extras[key.slice(0,-3)+'On']=true;
           if(ranges[key]){gx('mixNote').textContent='';void loadExtra(key,extras[key]);}
           if(key==='panel')watchTheme();
@@ -1880,9 +2038,10 @@ import {looks,makeLook,validBatch,nextBatch,autoIndex} from './word-packs.js';
           persist();evaluate(true);
         },'change');
       }
-      dialog.addEventListener('close',()=>{previewPage=null;themeWatch?.disconnect();closeTrials();panelUI?.preview();});
+      dialog.addEventListener('close',()=>{panelUI?.monitor();previewPage=null;themeWatch?.disconnect();closeTrials();panelUI?.preview();});
     }
     function studioOpen(){
+      reader.pause();panelUI?.draw();panelUI?.monitor();
       typography.attach(shadow);watchTheme();connectChat();evaluate();previewSurface();
       if(pt("gallery").open)library?.refresh();
       panelUI?.preview();
@@ -1894,14 +2053,26 @@ import {looks,makeLook,validBatch,nextBatch,autoIndex} from './word-packs.js';
       page.addEventListener('visibilitychange',onVisibility);
       page.addEventListener('click',fallbackChange,true);
       win.addEventListener('focus',checkRole);
+      if(isTT){
+        win.addEventListener('pageshow',checkRole);
+        win.addEventListener('online',onOnline);
+        startupTimer=win.setTimeout(checkRole,1800);
+      }
       checkRole();
     }
     function studioStop(){
       closed=true;++applying;
+      panelUI?.dispose();reader.dispose();inspection?.abort();
+      stopCards();
       themeWatch?.disconnect();detachChat?.();
       page.removeEventListener('visibilitychange',onVisibility);
       page.removeEventListener('click',fallbackChange,true);
       win.removeEventListener('focus',checkRole);
+      if(isTT){
+        win.removeEventListener('pageshow',checkRole);
+        win.removeEventListener('online',onOnline);
+        win.clearTimeout(startupTimer);win.clearTimeout(retryTimer);
+      }
       for(const id of [themeTimer,roleTimer,autoTimerId])win.clearTimeout(id);
       win.cancelAnimationFrame(studioFrame);
       for(const key of [...extraFonts.keys()])discard(key);
@@ -1924,6 +2095,7 @@ import {looks,makeLook,validBatch,nextBatch,autoIndex} from './word-packs.js';
       stagedFaces=[];
     }
     function begin(message) {
+      if(isTT){win.clearTimeout(retryTimer);pendingRestore='';}
       stopWarm(); controller?.abort(); clearStage();
       controller = new win.AbortController();
       loading = true; status=message; render();
@@ -1995,9 +2167,10 @@ import {looks,makeLook,validBatch,nextBatch,autoIndex} from './word-packs.js';
           stagedFaces=[];
           trackRecent(entry.id);paint(); pendingFamilies=null;
           const suffix=entry.kind==='file' ? '' : !stored ? ' · 本机缓存不可用' :
-            stored.missing.length ? ' · 正在缓存到本机…' : ' · 已从本机读取';
+            stored.missing.length ? plus.tools.low?' · 按需加载':' · 正在缓存到本机…' : ' · 已从本机读取';
+          typography.commit();
           finish(token,'已应用「'+entry.name+'」'+suffix);
-          if (stored?.missing.length) {
+          if(stored?.missing.length&&!plus.tools.low) {
             caching=(async()=>{
               let urls=stored.missing;
               // A foreground repair may already have persisted some of these slices.
@@ -2019,13 +2192,146 @@ import {looks,makeLook,validBatch,nextBatch,autoIndex} from './word-packs.js';
         if (!adopted && stored) for(const url of stored.objectUrls) win.URL.revokeObjectURL(url);
       }
     }
+    // Retry only a failed restore, never a later manual choice or a disabled plugin.
+    let pendingRestore='',startupTimer,retryTimer,retryAfter=0;
+    function onOnline(){retryAfter=0;checkRole();}
+    async function restoreFont(id,initial){
+      const job=select(id),token=request;
+      await job;
+      if(closed||token!==request||activeId||state.active!==id)return;
+      pendingRestore=id;
+      retryAfter=Date.now()+(initial?750:5000);
+      if(initial)retryTimer=win.setTimeout(recoverView,1000);
+    }
+    function recoverView(){
+      if(closed||page.hidden||restoring)return;
+      typography.recover();
+      syncCards(true);
+      if(!pendingRestore||loading||batchJob||Date.now()<retryAfter)return;
+      if(byId(pendingRestore)?.kind!=='file'&&win.navigator.onLine===false)return;
+      void restoreFont(pendingRestore,false);
+    }
+    let healthCache,sourceResult;
+    async function inspect(action,progress){
+      const id=state.active||activeId,entry=byId(id),remote=entry&&entry.kind!=='file';
+      const manual=action!=='local',repair=action==='repair';
+      const job=manual?(inspection=new win.AbortController()):null;
+      let token=request;
+      const check=()=>{
+        if(closed||job?.signal.aborted||token!==request||id!==(state.active||activeId))throw Error('检查已停止。');
+      };
+      const specsFor=groups=>groups?.get(entry.family)||(entry.kind==='builtin'&&groups?.size===1?groups.values().next().value:null);
+      const validate=async blob=>{
+        if(!blob?.size)throw Error('文件不存在');
+        await new win.FontFace('PuppyTypeCheck',await blob.arrayBuffer()).load();
+      };
+      let fetched=0,failed=0,offline=false;
+      try{
+        if(manual){
+          if(loading||batchJob||restoring)throw Error('字体正在切换，请稍后再试。');
+          healthCache=null;
+          if(remote){
+            progress('正在检查字体来源…');
+            let groups;
+            try{
+              groups=await readFontSource(entry.url,job.signal,true,false);
+              if(!specsFor(groups))throw Error('来源中没有当前字体');
+            }catch{
+              check();offline=true;groups=cache.get(entry.url);
+            }
+            check();
+            const urls=[...remoteUrls(specsFor(groups)||[])];
+            if(!repair){
+              let ok=false;
+              if(!offline&&urls.length)try{
+                await validate(await fetchShard(urls[0],job.signal,'reload'));ok=true;
+              }catch{}
+              check();
+              sourceResult={id,text:ok?'可访问，抽检文件通过':offline?'样式表不可用或已变化':'文件抽检未通过'};
+            }else if(urls.length){
+              for(let i=0;i<urls.length;i+=12){
+                check();
+                const batch=urls.slice(i,i+12);
+                const stored=await fileStore('getMany',batch).catch(()=>null);
+                if(!stored)throw Error('本机存储不可用，无法修复缓存。');
+                for(const [offset,url] of batch.entries()){
+                  check();
+                  progress('校验分片 '+(i+offset+1)+' / '+urls.length+'，已补回 '+fetched);
+                  if(stored.has(url))try{await validate(stored.get(url));continue;}catch{}
+                  check();
+                  if(failed>=3||win.navigator.onLine===false){failed++;continue;}
+                  try{
+                    const blob=await fetchShard(url,job.signal,'reload');
+                    await validate(blob);check();
+                    await fileStore('put',['remote-file',url],blob);fetched++;
+                  }catch{check();failed++;}
+                }
+              }
+              check();
+              if(!offline&&!failed){
+                await fileStore('put',['remote-css',entry.url],Array.from(groups)).catch(()=>{});
+                check();cache.set(entry.url,groups);
+              }
+              sourceResult={id,text:(offline?'沿用旧索引 · ':'')+'补回 '+fetched+' 片，未修复 '+failed+' 片'};
+            }else{
+              failed=1;sourceResult={id,text:'无法获取字体文件列表'};
+            }
+          }else if(entry){
+            try{await validate(new win.Blob([await fileStore('get',id)]));}
+            catch{throw Error('本地文件缺失或损坏，请从原文件重新导入。');}
+            sourceResult={id,text:'本地文件校验通过'};
+          }
+          check();
+          if(repair){
+            progress('正在恢复字体与样式…');
+            let restored=true;
+            if(entry&&!failed){
+              const before=alias;
+              const loadingFont=select(id);token=request;
+              await loadingFont;check();
+              restored=alias!==before&&activeId===id;
+            }
+            typography.recover();effectUpdate();typography.commit();
+            progress(!restored?'字体未能重新载入，已保留原设置。':failed?'已恢复样式，部分文件未能补回。':'已重新应用字体和样式。');
+          }else progress(!entry?'当前使用酒馆原字体，无需联网。':'检查完成。');
+        }
+        if(!healthCache||healthCache.id!==id||healthCache.token!==request||Date.now()-healthCache.at>15000){
+          let info='跟随酒馆';
+          try{
+            if(remote){
+              const groups=cache.get(entry.url)||new Map(await fileStore('get',['remote-css',entry.url])||[]);
+              const urls=remoteUrls(specsFor(groups)||[]);
+              info=urls.size?(await fileStore('getKeys',urls)).size+' / '+urls.size+' 片':'未找到缓存索引';
+            }else if(entry)info=await fileStore('get',id)?'本地文件可读':'本地文件缺失';
+          }catch{info='存储不可用';}
+          check();healthCache={id,token:request,info,at:Date.now()};
+        }
+        const el=page.querySelector('#chat .mes_text > p')||page.querySelector('#chat .mes_text');
+        const s=win.getComputedStyle(el||page.body);
+        const sheet=page.querySelector('style[data-gaga-type]')?.sheet;
+        const name=v=>v.replace(/GagaWebFont\d+/g,()=>byId(activeId)?.name||'全局字体').replace(/GagaAux\d+/g,a=>byId([...extraFonts.values()].find(f=>f.name===a)?.id)?.name||'混排字体');
+        const has=alias&&s.fontFamily.split(',').some(v=>v.trim().replace(/["']/g,'')===alias);
+        const report=[
+          ['运行环境',isTT?'TT 酒馆':'常规酒馆'],
+          ['全局选择',entry?.name||'酒馆原字体'],
+          ['正文首选',el?name(s.fontFamily.split(',')[0].slice(0,60)):'等待正文'],
+          ['应用状态',!el?'尚无正文':loading?'切换中':!id?'跟随酒馆':!activeId?'尚未载入':has?'已在字体列表中':'可能被页面样式覆盖'],
+          ['字号 / 字重',s.fontSize+' / '+s.fontWeight],['行高',s.lineHeight],['文字颜色',s.color],
+          ['样式表',sheet&&!sheet.disabled?'已挂载':'未挂载或未启用'],
+          ['字体分片',usedFaces.filter(f=>f.status==='loaded').length+' 已载入 · '+usedFaces.filter(f=>f.status==='error').length+' 失败'],
+          ['本机缓存',healthCache.info],['来源检查',id&&sourceResult?.id===id?sourceResult.text:'未检查']
+        ];
+        if(storageWarning)report.push(['设置存储','存储受限']);
+        return report;
+      }finally{if(manual&&inspection===job)inspection=null;}
+    }
     async function select(id) {
       choice=id;
       pendingFamilies=null;
       const token=begin('正在加载字体…');
       try {
         if (!id) {
-          commit(state.entries,''); release(); paint(); finish(token,'已恢复酒馆原字体'); return;
+          commit(state.entries,''); release(); paint(); typography.commit();finish(token,'已恢复酒馆原字体'); return;
         }
         const entry=byId(id);
         if (entry.kind==='file') {
@@ -2371,7 +2677,9 @@ import {looks,makeLook,validBatch,nextBatch,autoIndex} from './word-packs.js';
     applyInks();
     applyReading();syncWatch();
     if(quoteId)void chooseQuote(quoteId);
-    if(state.active) select(state.active); else scheduleWarm();
+    if(!state.active)scheduleWarm();
+    else if(isTT)void restoreFont(state.active,true);
+    else void select(state.active);
     studioStart();
     return {attach,studioOpen,locked:()=>restoring,dispose(){
       words.stop();library?.close();backupJob.abort();win.clearTimeout(infoTimer);win.cancelAnimationFrame(optionsFrame);
@@ -2400,6 +2708,17 @@ import {looks,makeLook,validBatch,nextBatch,autoIndex} from './word-packs.js';
     const hasQuoteType=()=>!!quoteName || quoteScale!==100;
     let previewPalette=null,inkColors={};
     const hasInks=()=>Object.keys(inkColors).length>0;
+    const outsideCards=':not(:where('+cards+','+cards+' *))';
+    function without(root,key){
+      const s=runtimePrefs.blocked?.[key];
+      if(!s||root===shadow)return '';
+      if(root!==page&&embeddedInMessage(root)){
+        const host=root.host||root.defaultView?.frameElement;
+        if(host?.closest(s))return ':not(*)';
+      }
+      return ':not(:where(#chat '+s+',#chat '+s+' *))';
+    }
+    const colorFilter=root=>(runtimePrefs.keepCardColors&&root!==shadow?outsideCards:'')+without(root,'color');
     function inkRules(root){
       if(!hasInks())return '';
       const sample=root===shadow;
@@ -2419,18 +2738,18 @@ import {looks,makeLook,validBatch,nextBatch,autoIndex} from './word-packs.js';
         const anchor=':where('+targets[key]+')';
         const shell=key==='ui'&&!sample?':not(:where('+message+','+message+' *))':'';
         const skip=key==='body'?':not(:where('+nested+','+nested+' *))':'';
-        const selectors=anchor+rank+shell+text+','+anchor+' '+rank+text+shell+skip;
+        const filter=key==='ui'?'':colorFilter(root);
+        const selectors=anchor+rank+shell+text+filter+','+anchor+' '+rank+text+shell+skip+filter;
         result+=selectors+'{color:'+inkColors[key]+' !important;-webkit-text-fill-color:currentColor !important}';
       }
       return result;
 }
-    const messageBox=':is(.mes_text,.mes_reasoning,.mes_reasoning_content,.reasoning-content,[data-role="reasoning-content"])';
     let readingPrefs=null;
     const hasReading=()=>readingPrefs && (readingPrefs.gradient||readingPrefs.lineOn||readingPrefs.paraOn||readingPrefs.bodySizeOn||readingPrefs.uiSizeOn);
 function sizeRules(root){
       const r=readingPrefs;
       if(!r)return '';
-      const rank=':not(#gaga-size1#gaga-size2#gaga-size3#gaga-size4)';
+      const rank=':not(#gaga-size1#gaga-size2#gaga-size3#gaga-size4)'+without(root,'size');
       const messages=messageBox;
       let result='';
       if(r.uiSizeOn){
@@ -2453,7 +2772,7 @@ function sizeRules(root){
     const r=readingPrefs;
     if(!r)return '';
     const scope=root===shadow?'.reading-sample':':is(.mes_text,.mes_reasoning_content,.reasoning-content,[data-role="reasoning-content"])';
-    const tag=':not(#gaga-l1#gaga-l2#gaga-l3#gaga-l4)';
+    const tag=':not(#gaga-l1#gaga-l2#gaga-l3#gaga-l4)'+without(root,'line');
     let rules='';
     if(r.lineOn)rules+=':where('+scope+','+scope+' p)'+tag+'{line-height:'+r.line+' !important}';
     if(r.paraOn){
@@ -2463,10 +2782,11 @@ function sizeRules(root){
     return rules;
 }
     const studioColors=()=>extra;
-    function gradientRules(selector,layers,tint){
+    function gradientRules(selector,layers,tint,root){
     const r=readingPrefs;
     if(!r?.gradient)return '';
-    const paint='linear-gradient('+r.angle+'deg,'+r.from+','+r.to+') left top / 100% 100% no-repeat';
+    const image=r.image||'linear-gradient('+r.angle+'deg,'+r.from+','+r.to+')';
+    const paint=image+' left top / 100% 100% no-repeat';
     const extra=':not(#gaga-gradient1#gaga-gradient2)';
     const skipRole=(extraSettings)=>{
       if(!extraSettings)return '';
@@ -2480,11 +2800,11 @@ function sizeRules(root){
     const clips=['text',...layers.map(()=>'padding-box'),'padding-box'].join(',');
     // The last layer carries the optional quote tint behind the lettering.
     const background=tint===null
-      ? 'background-image:linear-gradient('+r.angle+'deg,'+r.from+','+r.to+'),none !important;'
+      ? 'background-image:'+image+',none !important;'
       : 'background:'+ [paint,...layers,tint].join(',')+' !important;';
     return '@supports ((background-clip:text) or (-webkit-background-clip:text)){@media screen and (forced-colors:none){'
       +target+'{'+background+'-webkit-background-clip:'+clips+' !important;background-clip:'+clips+' !important}'
-      +target+','+target+' '+text+exclude+'{-webkit-text-fill-color:transparent !important}'
+      +target+','+target+' '+text+exclude+colorFilter(root)+'{-webkit-text-fill-color:transparent !important}'
       +target+' :is(a,a *,pre,pre *,code,code *,button,button *,'+icons+'){-webkit-text-fill-color:currentColor !important}'
       +'}}';
 }
@@ -2492,20 +2812,22 @@ function sizeRules(root){
   const d=decoration;
   if(!d?.enabled && !hasQuoteType() && !readingPrefs?.gradient)return '';
   const chat=':is(.mes_text,.mes_reasoning,.mes_reasoning_content,.reasoning-content,[data-role="reasoning-content"]) :is(q,blockquote,.quote)';
-  const selector=':where('+(root===shadow?'.sample-quote':chat)+'):not(#gaga-d1#gaga-d2#gaga-d3#gaga-d4)';
+  const base=':where('+(root===shadow?'.sample-quote':chat)+'):not(#gaga-d1#gaga-d2#gaga-d3#gaga-d4)';
+  const selector=base+colorFilter(root);
   let typeRules='';
   if(quoteName){
     const stack='"'+quoteName+'",'+(family?'"'+family+'",':'')+fallback;
-    typeRules+=selector+text+','+selector+' '+text+'{font-family:'+stack+' !important}';
+    const face=base+(runtimePrefs.keepCardColors&&root!==shadow?outsideCards:'')+without(root,'font');
+    typeRules+=face+text+','+face+' '+text+without(root,'font')+'{font-family:'+stack+' !important}';
   }
   if(quoteScale!==100){
-    const outer=selector+':not(:where(q,blockquote,.quote) :where(q,blockquote,.quote))';
+    const outer=base+(runtimePrefs.keepCardColors&&root!==shadow?outsideCards:'')+without(root,'size')+':not(:where(q,blockquote,.quote) :where(q,blockquote,.quote))';
     typeRules+=outer+'{font-size:'+quoteScale+'% !important}';
   }
-  if(!d?.enabled)return typeRules+gradientRules(selector,[],null);
-  return typeRules+decorate(d,selector);
+  if(!d?.enabled)return typeRules+gradientRules(selector,[],null,root);
+  return typeRules+decorate(d,selector,null,root);
 }
-function decorate(d,selector,rule=null){
+function decorate(d,selector,rule=null,root){
   let typeRules='';
   const rgba=(hex,percent)=>'rgba('+[1,3,5].map(i=>parseInt(hex.slice(i,i+2),16)).join(',')+','+(percent/100)+')';
   const ink=rgba(d.line,d.alpha), tint=rgba(d.fill,d.tint), t=d.thickness+'px';
@@ -2579,12 +2901,13 @@ function decorate(d,selector,rule=null){
     props.background=['linear-gradient(90deg,'+rule.from+','+rule.to+')',...layers,tint].join(',');
     props['background-clip']=props['-webkit-background-clip']=['text',...layers.map(()=>'padding-box'),'padding-box'].join(',');
   }
-  return typeRules+selector+'{'+Object.entries(props).map(([key,val])=>key+':'+val+' !important').join(';')+'}'+(rule?'':gradientRules(selector,layers,tint));
+  return typeRules+selector+'{'+Object.entries(props).map(([key,val])=>key+':'+val+' !important').join(';')+'}'+(rule?'':gradientRules(selector,layers,tint,root));
 }
     let extra=null,mixNames=[],demoNames={},extraFaces=[];
     function extraCss(root,embedded){
       if(!extra)return '';
       const x=extra,preview=root===shadow;
+      const filter=colorFilter(root);
       const rank=':not(#gx1#gx2#gx3#gx4#gx5#gx6#gx7)';
       const messages=preview?'.reading-sample':':is(.mes_text,.mes_reasoning_content,.reasoning-content,[data-role="reasoning-content"])';
       const rootText=':where('+messages+')'+rank;
@@ -2598,21 +2921,23 @@ function decorate(d,selector,rule=null){
       const fill='-webkit-text-fill-color:currentColor !important;';
       const gradient=(key,sel)=>{
         if(!x[key+'Grad'])return;
-        const image='linear-gradient('+x[key+'Angle']+'deg,'+x[key+'From']+','+x[key+'To']+')';
+        sel+=filter;
+        const image=x[key+'Image']||'linear-gradient('+x[key+'Angle']+'deg,'+x[key+'From']+','+x[key+'To']+')';
         result+='@supports ((background-clip:text) or (-webkit-background-clip:text)){@media screen and (forced-colors:none){';
         add(sel,'background-image:'+image+' !important;-webkit-background-clip:text !important;background-clip:text !important;-webkit-text-fill-color:transparent !important;');
-        add(sel+' :where(span):not(:where(q *,blockquote *,.quote *,em *,strong *,b *,i *))'+text+protect,'-webkit-text-fill-color:transparent !important;');
+        add(sel+' :where(span):not(:where(q *,blockquote *,.quote *,em *,strong *,b *,i *))'+text+protect+filter,'-webkit-text-fill-color:transparent !important;');
         result+='}}';
       };
       if(x.tracking)add(rootText+','+para,'letter-spacing:'+x.tracking+'px !important');
-      if(x.inset)add(rootText,'padding-inline:'+x.inset+'px !important;box-sizing:border-box');
+      if(x.splitInset)add(rootText,'padding-left:'+x.insetLeft+'px !important;padding-right:'+x.insetRight+'px !important;box-sizing:border-box');
+      else if(x.inset)add(rootText,'padding-inline:'+x.inset+'px !important;box-sizing:border-box');
       if(x.indent)add(para+':not(:where(blockquote *,li *,pre *))','text-indent:2em !important');
       if(x.strict)add(rootText+','+para,'line-break:strict !important;word-break:normal !important;overflow-wrap:break-word !important');
-      if(x.shade)add(rootText+','+para,'text-shadow:0 '+x.offset+'px '+x.blur+'px '+color(x.shadeColor,x.shadeAlpha)+' !important');
-      if(x.stroke)add(rootText+','+para,'-webkit-text-stroke:'+x.strokeWidth+'px '+color(x.strokeColor,x.strokeAlpha)+' !important');
+      if(x.shade)add(rootText+filter+','+para+filter,'text-shadow:0 '+x.offset+'px '+x.blur+'px '+color(x.shadeColor,x.shadeAlpha)+' !important');
+      if(x.stroke)add(rootText+filter+','+para+filter,'-webkit-text-stroke:'+x.strokeWidth+'px '+color(x.strokeColor,x.strokeAlpha)+' !important');
       if(x.marks!=='default'){
         const pair={corner:'「」',double:'『』',curl:'“”',vertical:'﹁﹂',book:'〈〉'}[x.marks];
-        const q=preview?'.sample-quote'+rank:messages+' q'+rank;
+        const q=preview?'.sample-quote'+rank:messages+' q'+rank+without(root,'line');
         add(q,'quotes:"'+pair[0]+'" "'+pair[1]+'" !important');
         add(q+'::before','content:open-quote !important');
         add(q+'::after','content:close-quote !important');
@@ -2631,7 +2956,7 @@ function decorate(d,selector,rule=null){
         gradient('body',para+':not(:where(blockquote *,.quote *,q *))');
         for(const sub of ['q','blockquote','.quote','em','b','strong','i','a','code','pre','button']){
           if(['q','blockquote','.quote'].includes(sub)&&readingPrefs?.gradient)continue;
-          add(rootText+' :where('+sub+')',fill);
+          add(rootText+' :where('+sub+')'+filter,fill);
         }
       }
       gradient('italic',ital);
@@ -2641,13 +2966,13 @@ function decorate(d,selector,rule=null){
           const message='.mes[is_user="'+(who==='user'?'true':'false')+'" i] .mes_text';
           if(x[who+'On']){
             const skip=':not(:where(q,q *,blockquote,blockquote *,.quote,.quote *,b,b *,strong,strong *,em,em *,i,i *))';
-            const target=message+rank;
-            add(target+','+target+' :where(p,span,li,div)'+skip+text,'color:'+x[who+'Ink']+' !important;'+fill);
-            if(x.bodyGrad)add(target+','+target+' p'+skip,'background-image:none !important');
+            const target=message+rank+filter;
+            add(target+','+target+' :where(p,span,li,div)'+skip+text+filter,'color:'+x[who+'Ink']+' !important;'+fill);
+            if(x.bodyGrad)add(target+','+target+' p'+skip+filter,'background-image:none !important');
           }
           if(x[who+'QOn']){
-            const q=message+' :is(q,blockquote,.quote)'+rank;
-            add(q+','+q+' '+text,'color:'+x[who+'QInk']+' !important;'+fill);
+            const q=message+' :is(q,blockquote,.quote)'+rank+filter;
+            add(q+','+q+' '+text+filter,'color:'+x[who+'QInk']+' !important;'+fill);
           }
         }
       }
@@ -2655,8 +2980,8 @@ function decorate(d,selector,rule=null){
         const stack=mixNames.map(n=>'"'+n+'"').concat(family?['"'+family+'"']:[],fallback).join(',');
         const selector=preview?':is(.reading-sample,.gx-ko-sample)':messages;
         const skip=quoteName?':not(:where(q,q *,blockquote,blockquote *,.quote,.quote *))':'';
-        const descendants=runtimePrefs.regexFirst&&!preview?'':','+selector+' '+rank+text+skip+protect;
-        add(selector+rank+descendants,'font-family:'+stack+' !important');
+        const descendants=runtimePrefs.regexFirst&&!preview?'':','+selector+' '+rank+text+skip+protect+without(root,'font');
+        add(selector+rank+without(root,'font')+descendants,'font-family:'+stack+' !important');
       }
       if(preview){
         for(const [key,name] of Object.entries(demoNames))
@@ -2667,27 +2992,31 @@ function decorate(d,selector,rule=null){
     let runtimePrefs={rules:[]};
     function wordStyle(root){
   if(root.host)return '';
-  const rank=':not(#pt1#pt2#pt3#pt4#pt5#pt6#pt7#pt8#pt9#pt10)';
+  const rank=':not(#pt1#pt2#pt3#pt4#pt5#pt6#pt7#pt8#pt9#pt10)'+(runtimePrefs.keepCardColors?outsideCards:'');
   let css=runtimePrefs.dim?'#chat .mes :is(.timestamp,.mesIDDisplay,.tokenCounterDisplay,.mes_timer,.mes_tokens,.mes_time)'+rank+'{opacity:.38!important}':'';
   runtimePrefs.auto?.forEach((r,i)=>{
-    css+=ruleCss('#chat span[data-pt-word="auto-'+i+'"]'+rank,r);
+    css+=ruleCss('#chat span[data-pt-word="auto-'+i+'"]'+rank,r,root);
   });
   runtimePrefs.rules.forEach((r,i)=>{
     if(!r.enabled||!r.words.trim())return;
-    css+=ruleCss('#chat span[data-pt-word="'+i+'"]'+rank,r);
+    css+=ruleCss('#chat span[data-pt-word="'+i+'"]'+rank,r,root);
   });
   return css;
 }
-function ruleCss(sel,r){
+function ruleCss(sel,r,root){
+    if(root&&runtimePrefs.tools?.low&&r.mode==='gradient')r={...r,mode:'solid'};
     let css='';
     const d={enabled:true,line:r.line,style:r.style,thickness:1,gap:1,alpha:70,fill:r.fill,tint:r.tint?22:0,padX:0,padY:0};
-    if(r.style!=='none'||r.tint||r.mode==='gradient')css+=decorate(d,sel,r);
+    const filter=key=>root?without(root,key):'';
+    if(r.style!=='none'||r.tint||r.mode==='gradient')css+=decorate(d,sel+filter('color'),r);
     const styles=[];
     if(r.alias)styles.push('font-family:"'+r.alias+'",'+(family?'"'+family+'",':'')+fallback);
     if(r.weight)styles.push('font-weight:'+r.weight);
-    if(r.size!==100)styles.push('font-size:'+r.size+'%');
+    if(styles.length)css+=sel+filter('font')+'{'+styles.join('!important;')+'!important}';
+    styles.length=0;
+    if(r.size!==100)css+=sel+filter('size')+'{font-size:'+r.size+'%!important}';
     if(r.mode!=='keep')styles.push('color:'+r.from,'-webkit-text-fill-color:'+(r.mode==='gradient'?'transparent':'currentColor'));
-    if(styles.length)css+=sel+'{'+styles.join('!important;')+'!important}';
+    if(styles.length)css+=sel+filter('color')+'{'+styles.join('!important;')+'!important}';
     return css;
 }
     function embeddedInMessage(root){
@@ -2699,6 +3028,19 @@ function ruleCss(sel,r){
       }
       return false;
     }
+    function readingToolsCss(root){
+      const t=runtimePrefs.tools;
+      if(root!==page||!t)return '';
+      let css='';
+      if(t.focus!=='off')css+='#chat .mes_text > p[data-pt-dim]{opacity:'+(1-t.fade/100)+'!important}';
+      if(t.split){
+        const sel='#chat .mes_text :is(span[data-pt-speech],q):not(:where(q q,blockquote *,pre *,code *,a *,button *,[contenteditable=true] *,'+cardBox+' *))';
+        css+=sel+'{display:block!important;margin-block:'+t.gap+'em!important;text-align:'+t.align+'!important;text-indent:'+(t.align==='start'?t.indent:0)+'em!important}';
+      }
+      const blocked=runtimePrefs.blocked?.color;
+      if(blocked&&(extra?.bodyGrad||readingPrefs?.gradient))css+='#chat '+blocked+'{-webkit-text-fill-color:currentColor}';
+      return css;
+    }
     function css(root) {
       // Two IDs give these user-selected overrides precedence over themed control styles.
       const scope = root.host ? '' : ':root ';
@@ -2706,12 +3048,13 @@ function ruleCss(sel,r){
       // A low-specificity declaration on a child still beats an inherited font.
       // Apply the font at the message boundary and let child components cascade.
       const inherit=runtimePrefs.regexFirst&&root!==shadow;
-      const embedded=inherit&&embeddedInMessage(root);
-      const outside=inherit?':not(:where('+messageBox+' *))':'';
+      const inMessage=(inherit||runtimePrefs.keepCardColors)&&root!==shadow&&embeddedInMessage(root);
+      const embedded=inherit&&inMessage;
+      const outside=(inherit?':not(:where('+messageBox+' *))':'')+without(root,'font');
       let rules = '';
       if (family&&!embedded) {
         const stack = '"' + family + '", ' + fallback;
-        if(!inherit){
+        if(!inherit&&!without(root,'font')){
           const vars = ['--mainFontFamily','--font-main','--font-code','--font-number','--font-label']
             .map(key => key + ':' + stack + ' !important').join(';');
           rules += (root.host ? ':host' : ':root') + '{' + vars + '}';
@@ -2719,7 +3062,7 @@ function ruleCss(sel,r){
         rules+=scope+priority+text+outside+'{font-family:'+stack+' !important}';
         // Message skins often set font/font-family on the row, paragraph or span.
         const body='#chat .mes :is(.mes_text,.mes_reasoning,.mes_reasoning_content)';
-        rules+=body+priority+(inherit?outside:','+body+' '+priority+text)
+        rules+=body+priority+outside+(inherit?'':','+body+' '+priority+text+outside)
           +'{font-family:'+stack+' !important}';
       }
       if (weight&&!embedded) {
@@ -2728,9 +3071,18 @@ function ruleCss(sel,r){
         rules+=base+'{--gaga-type-weight:'+weight+'}';
         rules+=scope+':is(b,strong,h1,h2,h3,h4,h5,h6,th)'+priority+text+'{--gaga-type-weight:'+bold+'}';
         rules+=scope+priority+text+outside+'{font-weight:var(--gaga-type-weight,'+weight+') !important}';
+        // Themes may target the initial separately. Keep drop-cap size and color.
+        if(root!==shadow)rules+='#chat .mes '+messageBox+' > p'+priority+without(root,'font')+'::first-letter,#chat .mes '+messageBox+priority+without(root,'font')+'::first-letter{font-weight:inherit !important}';
       }
       if(root===shadow && previewPalette)rules+='.proof,.example{background-color:'+previewPalette.bg+' !important}.proof-top{background-color:'+previewPalette.uiBg+';border-radius:4px;padding:2px 5px}';
-      return rules+sizeRules(root)+readingRules(root)+quoteRules(root)+inkRules(root)+extraCss(root,embedded)+wordStyle(root);
+      rules+=sizeRules(root)+readingRules(root)+readingToolsCss(root);
+      if(inMessage&&runtimePrefs.keepCardColors)return rules;
+      if(root===page&&runtimePrefs.keepCardColors){
+        rules+='#chat [data-pt-contrast="dark"]{color:#15191c!important;-webkit-text-fill-color:currentColor!important}'+
+          '#chat [data-pt-contrast="light"]{color:#fffaf2!important;-webkit-text-fill-color:currentColor!important}';
+      }
+      if(colorFilter(root)&&(extra?.bodyGrad||readingPrefs?.gradient))rules+=cards+'{-webkit-text-fill-color:currentColor}';
+      return rules+quoteRules(root)+inkRules(root)+extraCss(root,embedded)+wordStyle(root);
     }
     function draw(root, item) {
       const owner = root.ownerDocument || root;
@@ -2741,7 +3093,8 @@ function ruleCss(sel,r){
       }
       const rules = css(root);
       if (item.style.textContent !== rules) item.style.textContent = rules;
-      if (!item.style.parentNode) (root.host ? root : owner.head || owner.documentElement).append(item.style);
+      if (item.style.getRootNode()!==root) (root.host ? root : owner.head || owner.documentElement).append(item.style);
+      if(item.style.sheet?.disabled)item.style.sheet.disabled=false;
     }
     function visit(node) {
       if (node.shadowRoot) add(node.shadowRoot);
@@ -2795,12 +3148,26 @@ function ruleCss(sel,r){
       for (const frame of root.querySelectorAll('iframe')) visit(frame);
     }
     let refreshFrame=0,dead=false;
+    function commit(){
+      if(dead)return;
+      cancelAnimationFrame(refreshFrame);refreshFrame=0;
+      flush();
+    }
+    function recover(){
+      if(dead)return;
+      const item=roots.get(page);
+      if(item){
+        for(const face of faces)if(!page.fonts.has(face))page.fonts.add(face);
+        if(!refreshFrame&&item.style.isConnected&&item.style.textContent&&item.style.sheet&&!item.style.sheet.disabled)return;
+      }
+      commit();
+    }
     function refresh(){
       if(!dead&&!refreshFrame)refreshFrame=requestAnimationFrame(()=>{refreshFrame=0;flush();});
     }
     function flush() {
       if(dead)return;
-      if (!runtimePrefs.auto && !runtimePrefs.dim && !runtimePrefs.rules.length && !family && !weight && !decoration?.enabled && !hasQuoteType() && !hasInks() && !hasReading() && !extra) {
+      if (!runtimePrefs.tools?.split && (!runtimePrefs.tools||runtimePrefs.tools.focus==='off') && !runtimePrefs.auto && !runtimePrefs.dim && !runtimePrefs.rules.length && !family && !weight && !decoration?.enabled && !hasQuoteType() && !hasInks() && !hasReading() && !extra) {
 
         for (const [root,item] of roots) remove(root,item);
         return;
@@ -2810,6 +3177,7 @@ function ruleCss(sel,r){
       for (const [root,item] of roots) if(root!==shadow || dialog?.open)draw(root,item);
     }
     return {
+      commit,recover,
       wordPreview(id,r){
         const sel='#pt-proof-'+id+' span[data-hit]:not(#pp1#pp2#pp3#pp4#pp5#pp6#pp7#pp8#pp9#pp10)';
         return ruleCss(sel,r);
@@ -2843,7 +3211,7 @@ function ruleCss(sel,r){
       setDecor(value){
         decoration=value;refresh();
       },
-      setWeight(value) { if (weight!==value) { weight=value; refresh(); } },
+      setWeight(value) { if (weight!==value) { weight=value; commit(); } },
       attach(root) { refresh();if (family || weight || decoration?.enabled || hasQuoteType() || hasInks() || hasReading() || extra) add(root); }
     };
   }
@@ -2926,13 +3294,20 @@ function ruleCss(sel,r){
     if(!dialog.open)dialog.showModal();
     fonts?.studioOpen();
   }
+  let mountTimer;
+  function mountEntries(){
+    if(disposed||!menuEntry||!settingsEntry)return;
+    const menu=doc.getElementById('extensionsMenu');
+    const settings=doc.getElementById('extensions_settings2')||doc.getElementById('extensions_settings');
+    if(!menuStyle.isConnected)doc.head.append(menuStyle);
+    if(!menuEntry.isConnected&&menu&&!doc.getElementById(menuEntry.id))menu.append(menuEntry);
+    if(!settingsEntry.isConnected&&settings&&!doc.getElementById(settingsEntry.id))settings.append(settingsEntry);
+  }
   async function start(){
     if(disposed)return;
     host=window;
     doc=document;
-    const menu=doc.getElementById('extensionsMenu');
-    const settings=doc.getElementById('extensions_settings2') || doc.getElementById('extensions_settings');
-    if(!menu && !settings){
+    if(!isTT&&!doc.querySelector('#extensionsMenu,#extensions_settings2,#extensions_settings')){
       console.warn('[PuppyType] 找不到酒馆扩展菜单或设置面板。');
       return;
     }
@@ -2961,8 +3336,7 @@ function ruleCss(sel,r){
     menuEntry.addEventListener('keydown',e=>{
       if(e.key===' '||e.key==='Enter'){e.preventDefault();openPanel();}
     });
-    menu?.append(menuEntry);
-    if(settings){
+    {
       settingsEntry=doc.createElement('div');
       settingsEntry.id='puppytype-settings';
       const button=doc.createElement('button');
@@ -2983,12 +3357,20 @@ function ruleCss(sel,r){
       powerBox.onchange=()=>togglePlugin(powerBox.checked);
       toggle.append(powerBox,'启用嘎嘎字体');
       settingsEntry.append(button,toggle);
-      settings.append(settingsEntry);
+    }
+    mountEntries();
+    if(isTT){
+      window.addEventListener('pageshow',mountEntries);
+      if(!settingsEntry.isConnected||!menuEntry.isConnected)mountTimer=window.setTimeout(mountEntries,1200);
     }
   }
   function dispose(){
     if(disposed)return;
     disposed=true;
+    if(isTT){
+      window.clearTimeout(mountTimer);
+      window.removeEventListener('pageshow',mountEntries);
+    }
     settingsEntry?.remove();
     prefs?.close();
     fonts?.dispose();typography?.destroy();
