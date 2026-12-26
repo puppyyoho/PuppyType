@@ -11,13 +11,11 @@ export function keywordEngine(page,ctx,ensureFont){
   const queue=new Set(),visible=new Set(),tracked=new Set();
   let selector='.mes_text';
   const mark='span[data-pt-word]';
-  let split=false,low=false,skipWords='',excluded='',inProgress=false;
-  const speech='span[data-pt-speech]';
-  const dialogue=/“[^”\n]+”|「[^」\n]+」|『[^』\n]+』|"[^"\n]+"/gu;
+  let low=false,skipWords='',inProgress=false;
   const ignore='a,code,pre,button,textarea,script,style,svg,select,[contenteditable]:not([contenteditable="false"]),.mes_edit_textarea';
   function clear(box){
     const parents=new Set();
-    for(const tag of box.querySelectorAll(mark+','+speech)){
+    for(const tag of box.querySelectorAll(mark)){
       parents.add(tag.parentNode);
       if(tag.dataset.ptOriginal!==undefined && tag.textContent===tag.dataset.ptDisplay){
         tag.textContent=tag.dataset.ptOriginal;
@@ -26,30 +24,11 @@ export function keywordEngine(page,ctx,ensureFont){
     }
     parents.forEach(p=>p.normalize());
   }
-  function separate(box){
-    const walker=page.createTreeWalker(box,4),texts=[];
-    while(walker.nextNode()){
-      const n=walker.currentNode;
-      if(/[“「『"]/.test(n.data)&&!n.parentElement.closest(ignore+',q,blockquote,.quote,details,table,aside,'+excluded))texts.push(n);
-    }
-    for(const n of texts){
-      let last=0;
-      const frag=page.createDocumentFragment();
-      for(const m of n.data.matchAll(dialogue)){
-        const span=page.createElement('span');
-        span.dataset.ptSpeech='';span.textContent=m[0];
-        frag.append(n.data.slice(last,m.index),span);
-        last=m.index+m[0].length;
-      }
-      if(last){frag.append(n.data.slice(last));n.replaceWith(frag);}
-    }
-  }
   function highlight(box){
     if(!box.isConnected||!matchers||painted.has(box))return;
     painted.add(box);
     clear(box);
     if(box.closest(ignore))return;
-    if(split&&box.matches('.mes_text'))separate(box);
     const role=box.closest('.mes')?.getAttribute('is_user')?.toLowerCase()==='true'?'user':'char';
     const {matcher,byTerm}=matchers[role];
     if(!matcher&&!batch)return;
@@ -174,8 +153,8 @@ export function keywordEngine(page,ctx,ensureFont){
     }
     stop();
     selector=config.reasoning?'.mes_text,:is(.mes_reasoning_content,.reasoning-content,[data-role="reasoning-content"]):not(.mes_text *)':'.mes_text';
-    split=config.split;low=config.low;skipWords=config.skip;excluded=config.cards||'details';
-    if(!nextChat||(!rules.length&&!nextBatch&&!split))return;
+    low=config.low;skipWords=config.skip;
+    if(!nextChat||(!rules.length&&!nextBatch))return;
     batch=nextBatch;
     const groups={user:new Map(),char:new Map()};
     rules.forEach((rule,index)=>{

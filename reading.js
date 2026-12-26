@@ -18,7 +18,7 @@ export function gradient(p){
     [...p.stops].sort((a,b)=>a.pos-b.pos).map(s=>s.color+' '+s.pos+'%').join(',')+')';
 }
 export function defaults(){
-  return {split:false,gap:.5,indent:0,align:'start',focus:'off',fade:45,band:36,speed:32,hide:false,
+  return {focus:'off',fade:45,band:36,speed:32,hide:false,
     low:false,compat:false,custom:'',allow:regions.map(()=>channels.map(()=>true)),
     paints:Object.fromEntries(Object.keys(targets).map((k,i)=>[k,palette(presets[i])])),saved:[]};
 }
@@ -26,9 +26,8 @@ export function normalize(t){
   const v=defaults();
   if(!t||typeof t!=='object')return v;
   const num=(x,min,max,def)=>Number.isFinite(x)?Math.max(min,Math.min(max,x)):def;
-  for(const k of ['split','hide','low','compat'])v[k]=t[k]===true;
-  for(const [key,a,b] of [['gap',0,2],['indent',0,4],['fade',10,85],['band',10,85],['speed',5,160]])v[key]=num(t[key],a,b,v[key]);
-  if(['start','center','end'].includes(t.align))v.align=t.align;
+  for(const k of ['hide','low','compat'])v[k]=t[k]===true;
+  for(const [key,a,b] of [['fade',10,85],['band',10,85],['speed',5,160]])v[key]=num(t[key],a,b,v[key]);
   if(['off','auto','tap'].includes(t.focus))v.focus=t.focus;
   if(validArea(t.custom))v.custom=t.custom;
   v.allow=v.allow.map((row,i)=>row.map((_,j)=>t.allow?.[i]?.[j]!==false));

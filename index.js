@@ -1293,8 +1293,8 @@ import {looks,makeLook,validBatch,nextBatch,autoIndex} from './word-packs.js';
         if(dialog?.open&&pt('gallery').open)library?.refresh();
       }
       reader.update(t);
-      if(t.split||automaticWords()||list.some(r=>r.enabled&&r.words.trim()))words.update(list,automaticWords()?plus.wordBatch:'',
-        {split:t.split,low:t.low,skip:exclusions(t).words||'',reasoning:t.compat&&t.allow[1][4]&&(automaticWords()||list.length>0),cards:cardBox});
+      if(automaticWords()||list.some(r=>r.enabled&&r.words.trim()))words.update(list,automaticWords()?plus.wordBatch:'',
+        {low:t.low,skip:exclusions(t).words||'',reasoning:t.compat&&t.allow[1][4]&&(automaticWords()||list.length>0)});
       else words.stop();
     }
     const needsPalette=()=>autoOn||(reading.gradient&&reading.page)||plus.guard||(plus.reading&&plus.soft)||automaticWords();
@@ -3033,10 +3033,6 @@ function ruleCss(sel,r,root){
       if(root!==page||!t)return '';
       let css='';
       if(t.focus!=='off')css+='#chat .mes_text > p[data-pt-dim]{opacity:'+(1-t.fade/100)+'!important}';
-      if(t.split){
-        const sel='#chat .mes_text :is(span[data-pt-speech],q):not(:where(q q,blockquote *,pre *,code *,a *,button *,[contenteditable=true] *,'+cardBox+' *))';
-        css+=sel+'{display:block!important;margin-block:'+t.gap+'em!important;text-align:'+t.align+'!important;text-indent:'+(t.align==='start'?t.indent:0)+'em!important}';
-      }
       const blocked=runtimePrefs.blocked?.color;
       if(blocked&&(extra?.bodyGrad||readingPrefs?.gradient))css+='#chat '+blocked+'{-webkit-text-fill-color:currentColor}';
       return css;
@@ -3167,7 +3163,7 @@ function ruleCss(sel,r,root){
     }
     function flush() {
       if(dead)return;
-      if (!runtimePrefs.tools?.split && (!runtimePrefs.tools||runtimePrefs.tools.focus==='off') && !runtimePrefs.auto && !runtimePrefs.dim && !runtimePrefs.rules.length && !family && !weight && !decoration?.enabled && !hasQuoteType() && !hasInks() && !hasReading() && !extra) {
+      if ((!runtimePrefs.tools||runtimePrefs.tools.focus==='off') && !runtimePrefs.auto && !runtimePrefs.dim && !runtimePrefs.rules.length && !family && !weight && !decoration?.enabled && !hasQuoteType() && !hasInks() && !hasReading() && !extra) {
 
         for (const [root,item] of roots) remove(root,item);
         return;

@@ -179,7 +179,7 @@ export function panel(root,api){
   const more=features(root,api,{section,node});
   const groups=[
     ['字体',[gallery,imports,more.diagnostics,mix,compare,warm]],
-    ['排版',[type,more.dialog,more.focus,more.scroll,focus]],
+    ['排版',[type,more.focus,more.scroll,focus]],
     ['美化',[color,quotes,more.colors,names,words,roles,effects]],
     ['预设',[presets,automatic]],
     ['设置',[more.compat,more.low,appearance,backup]]

@@ -35,11 +35,6 @@ export function features(root,api,{section,node}){
     .pt-x button:disabled{opacity:.5}
   `);
   root.append(style);
-  const dialog=section('speech','智能对话分段',block(
-    field('split','对话独立成段')+'<small>识别引用标签和成对的 “ ”、「 」、 『 』、" "。仅改变页面显示，跳过代码与卡片。</small>'+
-    select('align','对话对齐',[['start','靠左'],['center','居中'],['end','靠右']])+
-    slider('gap','上下间距',0,2,.1,' em')+slider('indent','首行缩进',0,4,.5,' 字')+
-    '<small>居中、靠右时不使用首行缩进。</small>'));
   const focus=section('focus-mode','视觉阅读焦点',block(
     select('focus','聚焦方式',[['off','关闭'],['auto','跟随屏幕中央'],['tap','轻点段落聚焦']])+
     slider('fade','其他段落淡化',10,85,5,'%')+slider('band','中央清晰区域',10,85,5,'%')+
@@ -65,11 +60,11 @@ export function features(root,api,{section,node}){
     '<small>填写一个类名或 ID，含开头的 . 或 #。嵌套区域按更严格的设置处理。</small>'+
     '<div class="pt-pairs">'+btn('protect','全部保护')+btn('reset','恢复默认')+'</div>'));
   const low=section('low','低性能设备模式',block(field('low','开启轻量运行')+
-    '<small>暂停后台预下载与字样库预览下载，减轻文字阴影和渐变，延后流式消息的关键词与分段处理，降低自动滚动刷新频率。关闭后恢复原设置。</small>'));
+    '<small>暂停后台预下载与字样库预览下载，减轻文字阴影和渐变，延后流式消息的关键词处理，降低自动滚动刷新频率。关闭后恢复原设置。</small>'));
   const diagnostics=section('health','字体诊断与修复',block(
     '<div id="pt-x-report" aria-live="polite"></div><small id="pt-x-note" role="status"></small>'+
     '<div class="pt-pairs">'+btn('inspect','检查字体源')+btn('fix','一键修复')+btn('copy','复制诊断')+btn('cancel','停止检查或修复')+'</div>'));
-  const sections=[dialog,focus,scroll,colors,compat,low,diagnostics];
+  const sections=[focus,scroll,colors,compat,low,diagnostics];
   const elements=new Map(sections.flatMap(s=>[...s.querySelectorAll('[id^="pt-x-"]')].map(el=>[el.id.slice(5),el])));
   const get=id=>elements.get(id);
   const controls=sections.flatMap(s=>[...s.querySelectorAll('[data-tool]')]);
@@ -235,5 +230,5 @@ export function features(root,api,{section,node}){
     },2500);}
   }
   diagnostics.addEventListener('toggle',monitor);
-  return {dialog,focus,scroll,colors,compat,low,diagnostics,draw,monitor,dispose(){clearInterval(timer);api.cancelInspection();}};
+  return {focus,scroll,colors,compat,low,diagnostics,draw,monitor,dispose(){clearInterval(timer);api.cancelInspection();}};
 }
