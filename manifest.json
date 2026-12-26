@@ -4,6 +4,6 @@
   "requires": [],
   "optional": [],
   "js": "index.js",
-  "version": "1.4.0-beta.1",
+  "version": "1.4.0",
   "auto_update": false
 }
