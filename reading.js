@@ -54,8 +54,92 @@ export function exclusions(t){
   return result;
 }
 
+function puppyButton(doc,prefs,press){
+  const win=doc.defaultView,positionKey='puppytype.scroll.position';
+  const host=doc.createElement('div');
+  host.id='puppytype-scroll';
+  const root=host.attachShadow({mode:'open'});
+  root.innerHTML=`<style>
+    :host{
+      all:initial;position:fixed;display:block;width:56px;height:56px;z-index:99999;
+      left:clamp(calc(10px + env(safe-area-inset-left)),var(--puppy-x,calc(100% - 74px)),calc(100% - 68px - env(safe-area-inset-right)));
+      top:clamp(calc(10px + env(safe-area-inset-top)),var(--puppy-y,calc(100% - 154px - env(safe-area-inset-bottom))),calc(100% - 68px - env(safe-area-inset-bottom)));
+    }
+    button{
+      all:unset;display:grid;place-items:center;box-sizing:border-box;width:100%;height:100%;
+      cursor:pointer;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;
+      -webkit-tap-highlight-color:transparent;border-radius:43%;border:2px solid white;
+      background:linear-gradient(150deg,#fffdf5 20%,#f3ecff 90%);
+      box-shadow:0 2px 0 #c2addf,0 4px 12px #30245135,inset 0 0 0 1px #e8def5;
+    }
+    button:focus-visible{outline:3px solid #6f53b0;outline-offset:4px}
+    button:active{transform:scale(.95)}
+    button[aria-pressed=true]{background:linear-gradient(140deg,#fff6cc,#ffe3ad);box-shadow:0 2px 0 #e1ac59,0 4px 12px #38271438}
+    img{width:46px;height:42px;object-fit:contain;pointer-events:none}
+    i{position:absolute;bottom:-3px;right:-4px;display:grid;place-items:center;width:18px;height:18px;
+      border:2px solid #fff;border-radius:50%;background:#69519e;box-shadow:0 1px 4px #29194235;pointer-events:none}
+    i::after{content:"";margin-left:2px;border-left:7px solid white;border-block:5px solid transparent}
+    [aria-pressed=true] i{background:#d56040}
+    [aria-pressed=true] i::after{width:8px;height:8px;margin:0;border:0;border-radius:2px;background:white}
+    output{position:fixed;left:50%;bottom:calc(85px + env(safe-area-inset-bottom));transform:translateX(-50%);
+      width:max-content;max-width:75vw;padding:8px 14px;border-radius:16px;color:white;background:#302b43ee;
+      font:14px/1.5 system-ui,sans-serif;text-align:center;pointer-events:none}
+    output:empty{display:none}
+  </style><button type="button"><img alt="" draggable="false"><i aria-hidden="true"></i></button><output role="status"></output>`;
+  const el=root.querySelector('button'),notice=root.querySelector('output');
+  root.querySelector('img').src=new URL('./puppy-scroll.png',import.meta.url).href;
+  let pointer,moved=false,timer;
+  function locate(x,y){
+    host.style.setProperty('--puppy-x',x+'%');
+    host.style.setProperty('--puppy-y',y+'%');
+  }
+  try{
+    const pos=JSON.parse(prefs.getItem(positionKey));
+    if(Number.isFinite(pos?.x)&&Number.isFinite(pos?.y))locate(pos.x,pos.y);
+  }catch{}
+  el.onpointerdown=e=>{
+    if(!e.isPrimary||e.button!==0)return;
+    const box=host.getBoundingClientRect();
+    moved=false;
+    pointer={id:e.pointerId,x:e.clientX,y:e.clientY,left:box.left,top:box.top};
+    el.setPointerCapture(e.pointerId);
+  };
+  el.onpointermove=e=>{
+    if(pointer?.id!==e.pointerId)return;
+    const dx=e.clientX-pointer.x,dy=e.clientY-pointer.y;
+    if(!moved&&Math.hypot(dx,dy)<6)return;
+    moved=true;
+    locate(100*(pointer.left+dx)/win.innerWidth,100*(pointer.top+dy)/win.innerHeight);
+  };
+  el.onlostpointercapture=el.onpointercancel=el.onpointerup=e=>{
+    if(pointer?.id!==e.pointerId)return;
+    pointer=null;
+    if(!moved)return;
+    const box=host.getBoundingClientRect();
+    const pos={x:100*box.left/win.innerWidth,y:100*box.top/win.innerHeight};
+    locate(pos.x,pos.y);
+    prefs.setItem(positionKey,JSON.stringify(pos));
+  };
+  function clear(){win.clearTimeout(timer);notice.textContent='';}
+  el.onclick=e=>{
+    if(moved&&e.detail)return;
+    clear();
+    try{press();}
+    catch(error){notice.textContent=error.message;timer=win.setTimeout(clear,2200);}
+  };
+  doc.body.append(host);
+  return {
+    state(active,paused){
+      const label=!active?'开始自动滚动':paused?'继续自动滚动':'结束自动滚动';
+      el.setAttribute('aria-label',label);el.setAttribute('aria-pressed',String(active&&!paused));
+      el.title=label+' · 可拖动';
+    },
+    remove(){clear();host.remove();}
+  };
+}
+
 // Only live DOM elements are decorated. No message or swipe data is changed.
-export function readingTools(doc){
+export function readingTools(doc,prefs){
   const win=doc.defaultView;
   let chat,config,active,mode,focusFrame=0,scrollFrame=0,button,last=0,carry=0,paused=true;
   let observed,mutations,focusKey='',picked;
@@ -136,17 +220,16 @@ export function readingTools(doc){
     if(mode==='auto')chat.addEventListener('scroll',schedule,{passive:true});
     win.addEventListener('resize',schedule);schedule();
   }
-  function label(){
-    if(!button)return;
-    button.hidden=config.hide;
-    button.style.display=config.hide?'none':'inline-flex';
-    button.textContent=paused?'▶ 继续':'Ⅱ 暂停';
-    button.title='点击暂停或继续，双击结束';
+  function label(){button?.state(active,paused);}
+  function press(){
+    if(!active)start();
+    else if(paused)toggle();
+    else stop();
   }
   function stop(){
     active=false;paused=true;
     win.cancelAnimationFrame(scrollFrame);scrollFrame=0;
-    button?.remove();button=null;
+    label();
     chat?.removeEventListener('touchmove',pause);
     chat?.removeEventListener('pointerdown',drag);
     chat?.removeEventListener('wheel',pause);
@@ -198,10 +281,6 @@ export function readingTools(doc){
     const reverse=win.getComputedStyle(chat).flexDirection==='column-reverse';
     if(chat.scrollTop>=(reverse?0:chat.scrollHeight-chat.clientHeight)-.5)throw Error('已经到底了，请先向上翻到想读的位置。');
     active=true;
-    button=doc.createElement('button');button.type='button';
-    button.style.cssText='position:fixed;right:16px;bottom:calc(92px + env(safe-area-inset-bottom));z-index:99999;padding:9px 15px;border:1px solid #fff6;border-radius:24px;background:#204a40;color:#fff;box-shadow:0 3px 16px #0002';
-    button.onclick=toggle;button.ondblclick=stop;
-    doc.body.append(button);
     chat.addEventListener('touchmove',pause,{passive:true});
     chat.addEventListener('pointerdown',drag,{passive:true});
     chat.addEventListener('wheel',pause,{passive:true});
@@ -214,11 +293,13 @@ export function readingTools(doc){
       chat=next;focusKey='';
     }
     config=t;
+    if(!chat||config.hide){button?.remove();button=null;}
+    else button??=puppyButton(doc,prefs,press);
     if(t.focus!==focusKey){detach();focusKey=t.focus;attach();bindClick();}
     label();schedule();
   }
   function visibility(){if(doc.hidden)pause();else schedule();}
   doc.addEventListener('visibilitychange',visibility);
   return {start,update,pause,stop,running:()=>!!active,resume:toggle,
-    dispose(){stop();detach();bindClick();doc.removeEventListener('visibilitychange',visibility);}};
+    dispose(){stop();button?.remove();button=null;detach();bindClick();doc.removeEventListener('visibilitychange',visibility);}};
 }

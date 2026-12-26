@@ -1268,7 +1268,7 @@ import {looks,makeLook,validBatch,nextBatch,autoIndex} from './word-packs.js';
     let plus=sanitizePlus(memory.plus),panelUI,library,infoTimer,optionsFrame,restoring=false;
     const groups=new Map(Array.isArray(memory.groups)?memory.groups:[]);
     let recent=(memory.recent||[]).filter(byId);
-    const reader=readingTools(page);
+    const reader=readingTools(page,prefs);
     let inspection,lightMode=plus.tools.low;
     const wordFonts=new Set();
     const words=keywordEngine(page,()=>win.SillyTavern?.getContext?.(),id=>{

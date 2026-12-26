@@ -46,8 +46,8 @@ export function features(root,api,{section,node}){
     slider('fade','其他段落淡化',10,85,5,'%')+slider('band','中央清晰区域',10,85,5,'%')+
     '<small>中央模式会保留与清晰区域相交的完整段落。轻点模式再点一次可取消聚焦。</small>'));
   const scroll=section('scroll','自动滚动阅读',block(
-    slider('speed','滚动速度',5,160,1,' px/秒')+field('hide','隐藏悬浮按钮')+
-    '<div class="pt-line">'+btn('run','开始滚动')+btn('stop','结束')+'</div><small>从当前位置向下阅读。轻点正文暂停或继续，手动滑动、切到后台或打开面板时暂停。切换聊天或到底时结束。</small>'));
+    slider('speed','滚动速度',5,160,1,' px/秒')+field('hide','隐藏小狗悬浮按钮')+
+    '<div class="pt-line">'+btn('run','开始滚动')+btn('stop','结束')+'</div><small>轻点小狗开始滚动，再点结束。拖动可换位置。轻点正文暂停或继续，手动滑动、切到后台或打开面板时暂停。切换聊天或到底时结束。</small>'));
   const colors=section('paint','多色渐变编辑器',block(
     '<label>作用范围<select id="pt-x-target"></select></label>'+
     '<label class="pt-check"><input type="checkbox" id="pt-x-use">启用此处的多色渐变</label>'+
