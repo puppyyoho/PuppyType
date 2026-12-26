@@ -133,7 +133,7 @@ function puppyButton(doc,prefs,press){
   function describe(){
     const label=folded?'展开小狗 · '+action:action;
     el.setAttribute('aria-label',label);
-    el.title=label+' · 可拖动';
+    el.title=label;
   }
   function fold(value){
     folded=value;
