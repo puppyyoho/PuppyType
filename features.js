@@ -68,8 +68,7 @@ export function features(root,api,{section,node}){
     '<small>暂停后台预下载与字样库预览下载，减轻文字阴影和渐变，延后流式消息的关键词与分段处理，降低自动滚动刷新频率。关闭后恢复原设置。</small>'));
   const diagnostics=section('health','字体诊断与修复',block(
     '<div id="pt-x-report" aria-live="polite"></div><small id="pt-x-note" role="status"></small>'+
-    '<div class="pt-pairs">'+btn('inspect','检查字体源')+btn('fix','一键修复')+btn('copy','复制诊断')+btn('cancel','停止检查或修复')+'</div>'+
-    '<small>页面字体取自浏览器计算样式，无法确定每个字实际使用的字体。检查与修复会访问当前全局网络字体源，修复会下载缺失或损坏的分片。报告不含聊天内容、角色名和链接。</small>'));
+    '<div class="pt-pairs">'+btn('inspect','检查字体源')+btn('fix','一键修复')+btn('copy','复制诊断')+btn('cancel','停止检查或修复')+'</div>'));
   const sections=[dialog,focus,scroll,colors,compat,low,diagnostics];
   const elements=new Map(sections.flatMap(s=>[...s.querySelectorAll('[id^="pt-x-"]')].map(el=>[el.id.slice(5),el])));
   const get=id=>elements.get(id);
