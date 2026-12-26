@@ -71,7 +71,7 @@ function puppyButton(doc,prefs,press){
     }
     :host([data-edge=left]){left:var(--left)}
     :host([data-edge=right]){left:auto;right:var(--right)}
-    :host([data-folded]){--inset:0px;width:26px}
+    :host([data-folded]){--inset:0px;--height:clamp(52px,calc(var(--size) + 10px),72px);width:26px}
     button{
       all:unset;display:grid;place-items:center;box-sizing:border-box;width:100%;height:100%;
       cursor:pointer;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;
@@ -92,16 +92,17 @@ function puppyButton(doc,prefs,press){
     i::after{content:"";margin-left:2px;border-left:7px solid white;border-block:5px solid transparent}
     [aria-pressed=true] i{background:#d56040}
     [aria-pressed=true] i::after{width:8px;height:8px;margin:0;border:0;border-radius:2px;background:white}
-    :host([data-folded]) span{display:none}
-    :host([data-folded]) button::after{
-      content:"";width:10px;height:40px;justify-self:end;border:1px solid #fff9;border-right:0;
-      border-radius:10px 0 0 10px;box-shadow:0 2px 6px #352e5526;
-      --dot:radial-gradient(circle,#fff 1.3px,transparent 1.6px);
-      background:var(--dot) center,var(--dot) center calc(50% - 6px),var(--dot) center calc(50% + 6px) #8069b1;
-      background-size:6px 6px;background-repeat:no-repeat
+    .peek,:host([data-folded]) span{display:none}
+    :host([data-folded]) .peek{
+      display:block;width:26px;height:var(--height);object-position:right center;
+      filter:drop-shadow(0 1px 1px #0002)
     }
-    :host([data-folded][data-edge=left]) button::after{justify-self:start;transform:scaleX(-1)}
-    :host([data-folded]) button[aria-pressed=true]::after{background-color:#da6a43}
+    :host([data-folded][data-edge=left]) .peek{transform:scaleX(-1)}
+    :host([data-folded]) button[aria-pressed=true]::after{
+      content:"";position:absolute;top:1px;right:9px;width:5px;height:5px;
+      border:1px solid white;border-radius:50%;background:#ed8044;pointer-events:none
+    }
+    :host([data-edge=left]) button[aria-pressed=true]::after{right:auto;left:9px}
     @media (prefers-reduced-motion:no-preference){
       :host([data-folded]) button{animation:slide .16s ease-out}
       :host([data-edge=left]) button{--from:-10px}
@@ -111,9 +112,10 @@ function puppyButton(doc,prefs,press){
       width:max-content;max-width:75vw;padding:8px 14px;border-radius:16px;color:white;background:#302b43ee;
       font:14px/1.5 system-ui,sans-serif;text-align:center;pointer-events:none}
     output:empty{display:none}
-  </style><button type="button"><span><img alt="" draggable="false"><i aria-hidden="true"></i></span></button><output role="status"></output>`;
+  </style><button type="button"><span><img alt="" draggable="false"><i aria-hidden="true"></i></span><img class="peek" alt="" draggable="false"></button><output role="status"></output>`;
   const el=root.querySelector('button'),notice=root.querySelector('output');
-  root.querySelector('img').src=new URL('./puppy-scroll.png',import.meta.url).href;
+  root.querySelector('span img').src=new URL('./puppy-scroll.png',import.meta.url).href;
+  root.querySelector('.peek').src=new URL('./puppy-peek.png',import.meta.url).href;
   let pointer,moved=false,timer,idle,edge='right',folded=false,dock,size,fade,action='开始自动滚动';
   function locate(x,y){
     host.style.setProperty('--puppy-x',x+'%');
