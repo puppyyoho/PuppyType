@@ -21,7 +21,13 @@ export function features(root,api,{section,node}){
     .sheet .pt-zones label{margin:0;cursor:pointer}
     .sheet .pt-zones input{min-height:0;width:17px;height:17px;accent-color:var(--pt-a)}
     .pt-zones b{text-align:left;justify-content:start;font-weight:500}
-    #pt-x-preview{font-size:23px;font-weight:600;text-align:center;line-height:1.7;overflow-wrap:anywhere}
+    #pt-x-preview{font-size:23px;font-weight:600;text-align:center;line-height:1.7;overflow-wrap:anywhere;padding:9px 8px;border-radius:10px;background:#f8f6ef;color:#223631}
+    #pt-x-preview[data-dark]{background:#1e302e;color:#f8f6ef}
+    #pt-x-preview span{display:inline-block;max-width:100%;text-shadow:none!important;-webkit-text-stroke-width:0!important}
+    @supports ((background-clip:text) or (-webkit-background-clip:text)){
+      #pt-x-preview span{background-image:var(--pt-preview-paint)!important;-webkit-background-clip:text!important;background-clip:text!important;-webkit-text-fill-color:transparent!important}
+    }
+    @media (forced-colors:active){#pt-x-preview span{-webkit-text-fill-color:currentColor!important}}
     #pt-x-track{height:35px;position:relative;margin:4px 10px;border-radius:7px;touch-action:pan-y}
     #pt-x-track button{position:absolute;top:50%;transform:translate(-50%,-50%);width:21px;min-height:27px;border:2px solid white;border-radius:8px;padding:0;box-shadow:0 1px 4px #0006;touch-action:none}
     #pt-x-track [aria-pressed=true]{outline:2px solid var(--pt-a);z-index:2}
@@ -45,7 +51,7 @@ export function features(root,api,{section,node}){
   const colors=section('paint','多色渐变编辑器',block(
     '<label>作用范围<select id="pt-x-target"></select></label>'+
     '<label class="pt-check"><input type="checkbox" id="pt-x-use">启用此处的多色渐变</label>'+
-    '<div id="pt-x-preview">月光落在你的肩上</div><div id="pt-x-track"></div>'+
+    '<div id="pt-x-preview"><span>月光落在你的肩上</span></div><small id="pt-x-paint-note" hidden></small><div id="pt-x-track"></div>'+
     '<div class="pt-x-pick"><input aria-label="节点颜色" id="pt-x-color" type="color"><label>节点位置<output id="pt-x-posval"></output><input id="pt-x-pos" type="range" min="0" max="100"></label></div>'+
     '<div class="pt-line">'+btn('more','＋ 添加节点')+btn('less','移除节点')+'</div>'+
     '<small>点选或拖动色条上的节点，支持 2～8 色。选用后优先于原双色渐变，关闭即可恢复。</small>'+
@@ -151,7 +157,12 @@ export function features(root,api,{section,node}){
       el.setAttribute('aria-pressed',String(i===stop));
     });
     const preview=get('preview');
-    preview.style.cssText='background-image:'+gradient(p)+';background-clip:text;-webkit-background-clip:text;-webkit-text-fill-color:transparent';
+    preview.toggleAttribute('data-dark',api.darkPaper(p.stops.map(s=>s.color)));
+    preview.style.setProperty('--pt-preview-paint',gradient(p));
+    const note=get('paint-note'),settings=api.options();
+    note.textContent=!p.on?'':settings.tools.low?'低性能设备模式下，渐变只在这里预览。':
+      settings.reading&&settings.simple?'阅读模式已简化装饰，渐变只在这里预览。':'';
+    note.hidden=!note.textContent;
     get('use').checked=p.on;get('kind').value=p.radial?'radial':'linear';
     get('angle').parentElement.hidden=p.radial;get('angle').value=p.angle;get('angleval').textContent=p.angle+'°';
     get('color').value=p.stops[stop].color;get('pos').value=p.stops[stop].pos;get('posval').textContent=p.stops[stop].pos+'%';

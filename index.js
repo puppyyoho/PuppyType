@@ -1458,7 +1458,7 @@ import {looks,makeLook,validBatch,nextBatch,autoIndex} from './word-packs.js';
     function extraPanel(){
       const entries=()=>[...builtins,...state.entries];
       panelUI=panel(ui,{enabled:true,toggle:togglePlugin,reset,history,tell,makeRule,set:setPlus,options:()=>plus,entries,hideGallery:()=>library?.close(),
-        reader,inspect,cancelInspection:()=>inspection?.abort(),
+        reader,inspect,darkPaper,cancelInspection:()=>inspection?.abort(),
         scroll(){reader.update(plus.tools);if(reader.running())reader.resume();else reader.start();dialog.close();},
         speakerNames:()=>speakerNames(win.SillyTavern?.getContext?.()),
         shuffle:()=>setPlus('wordBatch',nextBatch(plus.wordBatch),true),
@@ -1574,21 +1574,30 @@ import {looks,makeLook,validBatch,nextBatch,autoIndex} from './word-packs.js';
 
     const extraFonts=new Map();
     let serial=0;
+    function darkPaper(colors){
+      const light=colors.filter(c=>{
+        const rgb=/^#[0-9a-f]{6}$/i.test(c)?[1,3,5].map(i=>parseInt(c.slice(i,i+2),16)):parseColor(c);
+        return rgb&&lum(rgb)>.21;
+      });
+      return light.length>colors.length/2;
+    }
     function previewSurface(){
       if(!ui||!dialog?.open)return;
       const sheet=ui.querySelector('.sheet');
       const colors=[];
-      if(extras.bodyGrad)colors.push(extras.bodyFrom,extras.bodyTo);
-      else if(inks.body.enabled)colors.push(inks.body.value);
-      if(extras.boldGrad)colors.push(extras.boldFrom,extras.boldTo);
-      if(extras.italicGrad)colors.push(extras.italicFrom,extras.italicTo);
-      if(reading.gradient)colors.push(reading.from,reading.to);
+      const gradients=!simple()&&!plus.tools.low;
+      for(const key of ['body','bold','italic','quote']){
+        const paint=plus.tools.paints[key];
+        if(gradients&&paint.on)colors.push(...paint.stops.map(s=>s.color));
+        else if(gradients&&key==='quote'&&reading.gradient)colors.push(reading.from,reading.to);
+        else if(gradients&&extras[key+'Grad'])colors.push(extras[key+'From'],extras[key+'To']);
+        else if(key==='body'&&inks.body.enabled)colors.push(inks.body.value);
+      }
       if(!colors.length||autoOn){
         delete sheet.dataset.preview;
         return;
       }
-      const light=colors.filter(c=>lum(parseColor(c))>.28).length;
-      sheet.dataset.preview=light>colors.length/2?'dark':'light';
+      sheet.dataset.preview=darkPaper(colors)?'dark':'light';
     }
     function paintStudio(){
       previewSurface();
@@ -2782,6 +2791,8 @@ function sizeRules(root){
     return rules;
 }
     const studioColors=()=>extra;
+    // Shadows and strokes paint over the background clipped to the glyphs.
+    const gradientFill='-webkit-text-fill-color:transparent !important;text-shadow:none !important;-webkit-text-stroke-width:0 !important;';
     function gradientRules(selector,layers,tint,root){
     const r=readingPrefs;
     if(!r?.gradient)return '';
@@ -2804,7 +2815,7 @@ function sizeRules(root){
       : 'background:'+ [paint,...layers,tint].join(',')+' !important;';
     return '@supports ((background-clip:text) or (-webkit-background-clip:text)){@media screen and (forced-colors:none){'
       +target+'{'+background+'-webkit-background-clip:'+clips+' !important;background-clip:'+clips+' !important}'
-      +target+','+target+' '+text+exclude+colorFilter(root)+'{-webkit-text-fill-color:transparent !important}'
+      +target+','+target+' '+text+exclude+colorFilter(root)+'{'+gradientFill+'}'
       +target+' :is(a,a *,pre,pre *,code,code *,button,button *,'+icons+'){-webkit-text-fill-color:currentColor !important}'
       +'}}';
 }
@@ -2924,8 +2935,8 @@ function decorate(d,selector,rule=null,root){
         sel+=filter;
         const image=x[key+'Image']||'linear-gradient('+x[key+'Angle']+'deg,'+x[key+'From']+','+x[key+'To']+')';
         result+='@supports ((background-clip:text) or (-webkit-background-clip:text)){@media screen and (forced-colors:none){';
-        add(sel,'background-image:'+image+' !important;-webkit-background-clip:text !important;background-clip:text !important;-webkit-text-fill-color:transparent !important;');
-        add(sel+' :where(span):not(:where(q *,blockquote *,.quote *,em *,strong *,b *,i *))'+text+protect+filter,'-webkit-text-fill-color:transparent !important;');
+        add(sel,'background-image:'+image+' !important;-webkit-background-clip:text !important;background-clip:text !important;'+gradientFill);
+        add(sel+' :where(span):not(:where(q *,blockquote *,.quote *,em *,strong *,b *,i *))'+text+protect+filter,gradientFill);
         result+='}}';
       };
       if(x.tracking)add(rootText+','+para,'letter-spacing:'+x.tracking+'px !important');
