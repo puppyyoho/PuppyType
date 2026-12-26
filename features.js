@@ -54,7 +54,7 @@ export function features(root,api,{section,node}){
     '<div class="pt-line">'+btn('run','开始滚动')+btn('stop','结束')+'</div>'+
     '<div class="pt-dog-options">'+slider('petSize','小狗大小',36,80,2,' px')+slider('petFade','透明度',0,70,5,'%')+
     '<aside><img id="pt-x-dog" alt="悬浮按钮预览" draggable="false"></aside></div>'+
-    field('petDock','自动贴边，3 秒后只露出小狗脸')+field('hide','隐藏小狗悬浮按钮')+
+    field('petDock','自动贴边')+field('hide','隐藏小狗悬浮按钮')+
     '<small>点小狗脸展开，再点按钮开始或结束滚动。拖动可换位置。轻点正文暂停或继续，手动滑动、切到后台或打开面板时暂停。切换聊天或到底时结束。</small>'));
   const colors=section('paint','多色渐变编辑器',block(
     '<label>作用范围<select id="pt-x-target"></select></label>'+
