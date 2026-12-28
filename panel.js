@@ -1,5 +1,6 @@
 import {packs,looks,makeLook} from './word-packs.js';
 import {features} from './features.js';
+import {wrapTypes} from './details.js';
 export const maxRules=120;
 
 export function panel(root,api){
@@ -44,6 +45,11 @@ export function panel(root,api){
   .pt-line>*{flex:1;min-width:0}
   .pt-line button{font-size:13px;padding:6px 8px;min-height:36px;flex:1 0 auto}
   .pt-line small{flex:2;text-align:center;white-space:nowrap}
+  .sheet .pt-wrap-row{display:grid;grid-template-columns:minmax(0,1fr) 42px;align-items:center;gap:6px}
+  .pt-wrap-row+.pt-wrap-row{padding-top:7px;border-top:1px solid var(--pt-l)}
+  .sheet .pt-wrap-row label{cursor:pointer;font-size:14px}
+  .pt-wrap-row .pt-example{margin-left:auto;white-space:nowrap;font-size:16px}
+  .sheet .pt-wrap-row input[type=color]{padding:3px;width:42px;min-width:0;height:36px}
   .pt-card{display:grid;grid-template-columns:19px minmax(0,1fr) 38px;gap:6px;align-items:center;margin-bottom:6px}
   .pt-card button{padding:4px;min-height:40px;font-size:20px}
   .pt-card button:first-of-type{text-align:left;padding:7px 11px}
@@ -184,6 +190,34 @@ export function panel(root,api){
   const sections=[...main.querySelectorAll(':scope > details')];
   const [presets,type,color,quotes,roles,effects,mix,automatic,compare,appearance,imports,warm]=sections;
   const more=features(root,api,{section,node});
+  const wrap=section('wrap','包裹文字改色',`
+    <small>勾选符号或直接选色。圆括号、方括号和花括号同时识别全角和半角。</small>
+    <div class="pt-block" id="pt-wrap-list"></div>
+    ${row('连同两侧符号一起改色','wrapSigns')}`);
+  const wrapRows=wrapTypes.map(([label,chars],i)=>{
+    const line=node('div',`<label class="pt-check"><input type="checkbox" id="pt-wrap-on-${i}">${label}
+      <span class="pt-example">${chars[0]}<span>译文</span>${chars[1]}</span></label>
+      <input type="color" id="pt-wrap-color-${i}" aria-label="${label}内文字颜色">`,'pt-wrap-row');
+    wrap.querySelector('#pt-wrap-list').append(line);
+    const check=line.querySelector('[type=checkbox]'),picker=line.querySelector('[type=color]');
+    const sample=line.querySelector('.pt-example');
+    function previewColor(enabled,color,signs){
+      sample.style.color=enabled&&signs?color:'';
+      sample.firstElementChild.style.color=enabled?color:'';
+    }
+    function save(enabled){
+      const next=api.options().wrapColors.slice();
+      next[i]={enabled,color:picker.value};
+      api.set('wrapColors',next,true);
+    }
+    check.onchange=()=>save(check.checked);
+    picker.oninput=()=>previewColor(true,picker.value,api.options().wrapSigns);
+    picker.onchange=()=>save(true);
+    return (item,signs)=>{
+      check.checked=item.enabled;picker.value=item.color;
+      previewColor(item.enabled,item.color,signs);
+    };
+  });
   const parts=section('parts','分区字体',`
     <div class="pt-part-grid"></div>
     <label><span id="pt-part-title"></span><select id="pt-part-font"></select></label>
@@ -230,7 +264,7 @@ export function panel(root,api){
   const groups=[
     ['字体',[parts,gallery,imports,more.diagnostics,mix,compare,warm]],
     ['排版',[type,more.focus,more.scroll,focus]],
-    ['美化',[color,quotes,more.colors,names,words,roles,effects]],
+    ['美化',[color,wrap,quotes,more.colors,names,words,roles,effects]],
     ['预设',[presets,automatic]],
     ['设置',[more.compat,more.low,appearance,backup]]
   ];
@@ -254,7 +288,7 @@ export function panel(root,api){
   }
   groups.forEach(([name],i)=>{const el=node('button',name);el.type='button';el.onclick=()=>tab(i);nav.append(el);});
   root.getElementById('gx-compareNow').addEventListener('click',()=>{compare.open=true;});
-  for(const [key,el] of Object.entries({parts,type,focus,color,quotes,names,words,roles,effects,mix,appearance})){
+  for(const [key,el] of Object.entries({parts,type,focus,color,wrap,quotes,names,words,roles,effects,mix,appearance})){
     const reset=node('button','恢复本项默认','pt-reset');reset.type='button';reset.onclick=()=>api.reset(key);
     el.querySelector('.inside').append(reset);
   }
@@ -265,7 +299,7 @@ export function panel(root,api){
   let manualOpen=false;
   $('manual-toggle').onclick=()=>{manualOpen=!manualOpen;drawRandom();kitDraw();};
   $('shuffle').onclick=()=>{api.shuffle();api.tell('已换一批，手动规则和名字样式保持不变。');};
-  for(const id of ['regexFirst','keepCardColors','reading','guard','keywords','randomWords','level','manual','size','line','para','inset','splitInset','insetLeft','insetRight','soft','dim','simple']){
+  for(const id of ['regexFirst','keepCardColors','wrapSigns','reading','guard','keywords','randomWords','level','manual','size','line','para','inset','splitInset','insetLeft','insetRight','soft','dim','simple']){
     const el=$(id);
     const change=save=>{
       const value=el.type==='checkbox'?el.checked:Number(el.value);
@@ -298,6 +332,7 @@ export function panel(root,api){
     more.draw();
     drawParts();
     const v=api.options();
+    wrapRows.forEach((render,i)=>render(v.wrapColors[i],v.wrapSigns));
     for(const [key,value] of Object.entries(v)){
       const el=$(key);if(!el||key==='rules')continue;
       if(el.type==='checkbox')el.checked=value;

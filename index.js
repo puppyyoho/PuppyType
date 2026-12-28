@@ -1,5 +1,5 @@
 import {defaults as toolDefaults,normalize as normalizeTools,exclusions,gradient as gradientCss,readingTools} from './reading.js';
-import {keywordEngine,fineDecor,speakerNames} from './details.js';
+import {keywordEngine,fineDecor,speakerNames,wrapTypes} from './details.js';
 import {openPreferences} from './preferences.js';
 import {gallery} from './gallery.js';
 import {panel,maxRules} from './panel.js';
@@ -1297,11 +1297,16 @@ import {looks,makeLook,validBatch,nextBatch,autoIndex} from './word-packs.js';
     const nameDefaults=speaker=>({...makeRule(),speaker,words:'{{'+speaker+'}}',nickname:'',enabled:false,
       ...(speaker==='char'?{mode:'gradient',from:'#396658',to:'#526395',line:'#699888'}:{})});
     const initialPlus={tools:toolDefaults(),regexFirst:false,keepCardColors:true,reading:false,size:19,line:2,para:.8,inset:12,splitInset:false,insetLeft:12,insetRight:12,soft:true,dim:true,simple:true,
+      wrapSigns:false,wrapColors:wrapTypes.map(([, ,color])=>({enabled:false,color})),
       guard:false,level:4.5,manual:false,keywords:false,randomWords:false,wordBatch:'',rules:[],names:{char:nameDefaults('char'),user:nameDefaults('user')}};
     const allRules=options=>[...Object.values(options.names),...options.rules];
     function sanitizePlus(raw={}){
       const v=clone(initialPlus);
       v.tools=normalizeTools(raw?.tools);
+      v.wrapColors.forEach((item,i)=>{
+        const saved=raw?.wrapColors?.[i];
+        if(isHex(saved?.color)){item.color=saved.color;item.enabled=saved.enabled===true;}
+      });
       for(const key of Object.keys(v))if(typeof v[key]==='boolean' && typeof raw?.[key]==='boolean')v[key]=raw[key];
       v.wordBatch=validBatch(raw?.wordBatch)?raw.wordBatch:v.randomWords?nextBatch():'';
       for(const [k,a,b] of [['size',12,36],['line',1.2,3],['para',0,2.5],['inset',0,64],['insetLeft',0,64],['insetRight',0,64]])if(Number.isFinite(raw?.[k]))v[k]=clamp(raw[k],a,b);
@@ -1359,8 +1364,12 @@ import {looks,makeLook,validBatch,nextBatch,autoIndex} from './word-packs.js';
         if(dialog?.open&&pt('gallery').open)library?.refresh();
       }
       reader.update(t);
-      if(automaticWords()||list.some(r=>r.enabled&&r.words.trim()))words.update(list,automaticWords()?plus.wordBatch:'',
-        {low:t.low,skip:exclusions(t).words||'',reasoning:t.compat&&t.allow[1][4]&&(automaticWords()||list.length>0)});
+      const wraps=plus.wrapColors.flatMap((item,i)=>item.enabled?[i]:[]);
+      const blocked=exclusions(t);
+      if(wraps.length||automaticWords()||list.some(r=>r.enabled&&r.words.trim()))words.update(list,automaticWords()?plus.wordBatch:'',
+        {low:t.low,skip:blocked.words||'',reasoning:t.compat&&t.allow[1][4]&&(automaticWords()||list.length>0),
+          wraps,signs:wraps.length>0&&plus.wrapSigns,
+          skipWrap:wraps.length?[blocked.color,plus.keepCardColors&&cards].filter(Boolean).join(','):''});
       else words.stop();
     }
     const needsPalette=()=>autoOn||(reading.gradient&&reading.page)||plus.guard||(plus.reading&&plus.soft)||automaticWords();
@@ -1402,7 +1411,8 @@ import {looks,makeLook,validBatch,nextBatch,autoIndex} from './word-packs.js';
     }
     function runtime(){
       const rules=activeWords().map(r=>paintedRule(r,extraFonts.get('word-'+r.font)));
-      return {tools:plus.tools,blocked:exclusions(plus.tools),regexFirst:plus.regexFirst,keepCardColors:plus.keepCardColors,dim:plus.reading&&plus.dim,rules,auto:automaticWords()?automaticStyles():null};
+      const wraps=plus.wrapColors.flatMap((item,i)=>item.enabled?[[i,protectColor(item.color,true)]]:[]);
+      return {tools:plus.tools,blocked:exclusions(plus.tools),regexFirst:plus.regexFirst,keepCardColors:plus.keepCardColors,dim:plus.reading&&plus.dim,rules,wraps,auto:automaticWords()?automaticStyles():null};
     }
     function tell(text){
       if(!ui)return;
@@ -1479,7 +1489,7 @@ import {looks,makeLook,validBatch,nextBatch,autoIndex} from './word-packs.js';
         p.autoOn=false;p.source='page';p.plus.keepCardColors=true;
         for(const k of Object.keys(inkDefaults))p.inks[k]={enabled:false,value:inkDefaults[k]};
       }
-      const fields={color:['guard','level','manual'],names:['names'],words:['keywords','randomWords','rules'],focus:['reading','size','line','para',...insetKeys,'soft','dim','simple']};
+      const fields={color:['guard','level','manual'],wrap:['wrapColors','wrapSigns'],names:['names'],words:['keywords','randomWords','rules'],focus:['reading','size','line','para',...insetKeys,'soft','dim','simple']};
       for(const k of fields[key]||[])p.plus[k]=clone(initialPlus[k]);
       await applySnapshot(p,'本项默认值');remember();tell('本项已重置，可撤销');
     }
@@ -3144,6 +3154,9 @@ function decorate(d,selector,rule=null,root){
   if(root.host)return '';
   const rank=':not(#pt1#pt2#pt3#pt4#pt5#pt6#pt7#pt8#pt9#pt10)'+(runtimePrefs.keepCardColors?outsideCards:'');
   let css=runtimePrefs.dim?'#chat .mes :is(.timestamp,.mesIDDisplay,.tokenCounterDisplay,.mes_timer,.mes_tokens,.mes_time)'+rank+'{opacity:.38!important}':'';
+  for(const [i,color] of runtimePrefs.wraps||[]){
+    css+='#chat span[data-pt-wrap="'+i+'"]'+rank+without(root,'color')+'{color:'+color+'!important;-webkit-text-fill-color:currentColor!important}';
+  }
   runtimePrefs.auto?.forEach((r,i)=>{
     css+=ruleCss('#chat span[data-pt-word="auto-'+i+'"]'+rank,r,root);
   });
@@ -3391,7 +3404,7 @@ function ruleCss(sel,r,root){
     }
     function flush() {
       if(dead)return;
-      if ((!runtimePrefs.tools||runtimePrefs.tools.focus==='off') && !runtimePrefs.auto && !runtimePrefs.dim && !runtimePrefs.rules.length && !family && !weight && !decoration?.enabled && !hasQuoteType() && !hasInks() && !hasReading() && !extra) {
+      if ((!runtimePrefs.tools||runtimePrefs.tools.focus==='off') && !runtimePrefs.auto && !runtimePrefs.dim && !runtimePrefs.rules.length && !runtimePrefs.wraps?.length && !family && !weight && !decoration?.enabled && !hasQuoteType() && !hasInks() && !hasReading() && !extra) {
 
         for (const [root,item] of roots) remove(root,item);
         return;

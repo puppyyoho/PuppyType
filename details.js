@@ -1,5 +1,59 @@
 import {catalogPattern,autoIndex} from './word-packs.js';
 
+export const wrapTypes=[
+  ['圆括号','（）()','#427d71'],['方括号','［］[]','#546e9a'],
+  ['方头括号','【】','#966147'],['单直角引号','「」','#90638b'],
+  ['双直角引号','『』','#7661a3'],['双引号','“”','#ad566d'],
+  ['书名号','《》','#896a35'],['花括号','｛｝{}','#397985']
+];
+
+// Match first so an unfinished reply never colors the rest of a paragraph.
+function wrapRanges(nodes,types,signs,skip){
+  const ranges=new Map(),opens=new Map(),closes=new Map();
+  for(const id of types){
+    const chars=wrapTypes[id][1];
+    for(let i=0;i<chars.length;i+=2){
+      opens.set(chars[i],id);closes.set(chars[i+1],id);
+    }
+  }
+  const stack=[],marks=new Map();
+  let block;
+  for(const node of nodes){
+    const el=node.parentElement;
+    if(skip&&el.closest(skip)){stack.length=0;continue;}
+    const parent=el.closest('p,div,li,td,th,blockquote,section,article,summary,h1,h2,h3,h4,h5,h6');
+    if(block!==parent){stack.length=0;block=parent;}
+    const value=node.nodeValue;
+    for(let i=0;i<value.length;i++){
+      const ch=value[i],start=opens.get(ch),top=stack[stack.length-1];
+      if(start===undefined&&(!top||closes.get(ch)!==top.id))continue;
+      const token={i,id:start};
+      if(!marks.has(node))marks.set(node,[]);
+      marks.get(node).push(token);
+      if(start!==undefined)stack.push(token);
+      else {token.matched=top.matched=true;stack.pop();}
+    }
+  }
+  stack.length=0;
+  for(const node of nodes){
+    let pos=0;
+    const add=end=>{
+      if(!stack.length||pos>=end)return;
+      if(!ranges.has(node))ranges.set(node,[]);
+      ranges.get(node).push({start:pos,end,id:stack[stack.length-1]});
+    };
+    for(const token of marks.get(node)||[]){
+      if(!token.matched)continue;
+      const open=token.id!==undefined;
+      add(token.i+Number(!open&&signs));
+      if(open)stack.push(token.id);else stack.pop();
+      pos=token.i+Number(!open||!signs);
+    }
+    add(node.nodeValue.length);
+  }
+  return ranges;
+}
+
 export function speakerNames(ctx){
   return {user:String(ctx?.name1||ctx?.userName||'').trim(),
     char:String(ctx?.name2||ctx?.characters?.[ctx?.characterId]?.name||'').trim()};
@@ -10,7 +64,8 @@ export function keywordEngine(page,ctx,ensureFont){
   let painted=new WeakSet(),batch='';
   const queue=new Set(),visible=new Set(),tracked=new Set();
   let selector='.mes_text';
-  const mark='span[data-pt-word]';
+  const mark='span[data-pt-word],span[data-pt-wrap]';
+  let wraps=[],signs=false,skipWrap='';
   let low=false,skipWords='',inProgress=false;
   const ignore='a,code,pre,button,textarea,script,style,svg,select,[contenteditable]:not([contenteditable="false"]),.mes_edit_textarea';
   function clear(box){
@@ -31,34 +86,64 @@ export function keywordEngine(page,ctx,ensureFont){
     if(box.closest(ignore))return;
     const role=box.closest('.mes')?.getAttribute('is_user')?.toLowerCase()==='true'?'user':'char';
     const {matcher,byTerm}=matchers[role];
-    if(!matcher&&!batch)return;
+    const wrap=wraps.length&&box.matches('.mes_text');
+    if(!matcher&&!batch&&!wrap)return;
     const walker=page.createTreeWalker(box,4);
     const nodes=[];
     while(walker.nextNode()){
       const node=walker.currentNode;
-      if(node.nodeValue.trim()&&!node.parentElement.closest(skipWords?ignore+','+skipWords:ignore))nodes.push(node);
+      if(node.nodeValue.trim()&&!node.parentElement.closest(ignore))nodes.push(node);
     }
+    const ranges=wrap?wrapRanges(nodes,wraps,signs,skipWrap):null;
     for(const node of nodes){
+      const runs=ranges?.get(node);
+      const words=(matcher||batch)&&!(skipWords&&node.parentElement.closest(skipWords));
+      if(!runs&&!words)continue;
       const value=node.nodeValue;
-      let last=0,frag;
+      let last=0,frag,run=0;
+      function append(start,end,word){
+        if(!runs){
+          if(word||start<end)frag.append(word||value.slice(start,end));
+          return;
+        }
+        while(start<end){
+          while(runs[run]?.end<=start)run++;
+          const r=runs[run];
+          if(word){
+            if(r&&r.start<=start&&end<=r.end)word.dataset.ptWrap=r.id;
+            frag.append(word);return;
+          }
+          if(!r||start<r.start){
+            const until=r?Math.min(r.start,end):end;
+            frag.append(value.slice(start,until));start=until;
+          }else{
+            const span=page.createElement('span');
+            span.dataset.ptWrap=r.id;
+            const until=Math.min(end,r.end);
+            span.textContent=value.slice(start,until);
+            frag.append(span);start=until;
+          }
+        }
+      }
       // Manual matches reserve their entire range before automatic matching.
       function gap(end){
         if(end<=last)return;
         const chunk=value.slice(last,end);
         let cursor=0;
-        if(batch){
+        if(batch&&words){
           for(const found of chunk.matchAll(catalogPattern())){
             frag??=page.createDocumentFragment();
-            frag.append(chunk.slice(cursor,found.index));
+            append(last+cursor,last+found.index);
             const span=page.createElement('span');
             span.dataset.ptWord='auto-'+autoIndex(found[0],batch);
-            span.textContent=found[0];frag.append(span);
+            span.textContent=found[0];append(last+found.index,last+found.index+found[0].length,span);
             cursor=found.index+found[0].length;
           }
         }
-        if(frag)frag.append(chunk.slice(cursor));
+        if(runs)frag??=page.createDocumentFragment();
+        if(frag)append(last+cursor,end);
       }
-      for(const found of matcher?value.matchAll(matcher):[]){
+      for(const found of words&&matcher?value.matchAll(matcher):[]){
         const rule=byTerm.get(found[0]);
         if(!rule)continue;
         frag??=page.createDocumentFragment();
@@ -69,7 +154,7 @@ export function keywordEngine(page,ctx,ensureFont){
           span.dataset.ptOriginal=found[0];
           span.dataset.ptDisplay=rule.nickname;
         }
-        span.textContent=rule.nickname||found[0];frag.append(span);
+        span.textContent=rule.nickname||found[0];append(found.index,found.index+found[0].length,span);
         if(rule.font)ensureFont(rule.font);
         last=found.index+found[0].length;
       }
@@ -154,7 +239,8 @@ export function keywordEngine(page,ctx,ensureFont){
     stop();
     selector=config.reasoning?'.mes_text,:is(.mes_reasoning_content,.reasoning-content,[data-role="reasoning-content"]):not(.mes_text *)':'.mes_text';
     low=config.low;skipWords=config.skip;
-    if(!nextChat||(!rules.length&&!nextBatch))return;
+    wraps=config.wraps||[];signs=config.signs;skipWrap=config.skipWrap;
+    if(!nextChat||(!rules.length&&!nextBatch&&!wraps.length))return;
     batch=nextBatch;
     const groups={user:new Map(),char:new Map()};
     rules.forEach((rule,index)=>{
