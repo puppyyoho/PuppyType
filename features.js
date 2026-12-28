@@ -52,10 +52,10 @@ export function features(root,api,{section,node}){
   const scroll=section('scroll','自动滚动阅读',block(
     slider('speed','滚动速度',5,160,1,' px/秒')+
     '<div class="pt-line">'+btn('run','开始滚动')+btn('stop','结束')+'</div>'+
-    '<div class="pt-dog-options">'+slider('petSize','小狗大小',36,80,2,' px')+slider('petFade','透明度',0,70,5,'%')+
+    field('showPet','显示小狗悬浮按钮')+'<div id="pt-x-pet-options" class="pt-block"><div class="pt-dog-options">'+slider('petSize','小狗大小',36,80,2,' px')+slider('petFade','透明度',0,70,5,'%')+
     '<aside><img id="pt-x-dog" alt="悬浮按钮预览" draggable="false"></aside></div>'+
-    field('petDock','自动贴边')+field('hide','隐藏小狗悬浮按钮')+
-    '<small>点小狗脸展开，再点按钮开始或结束滚动。拖动可换位置。轻点正文暂停或继续，手动滑动、切到后台或打开面板时暂停。切换聊天或到底时结束。</small>'));
+    field('petDock','自动贴边')+'<small>点小狗脸展开，再点按钮开始或结束滚动。拖动可换位置。</small></div>'+
+    '<small>轻点正文暂停或继续，手动滑动、切到后台或打开面板时暂停。切换聊天或到底时结束。</small>'));
   const colors=section('paint','多色渐变编辑器',block(
     '<label>作用范围<select id="pt-x-target"></select></label>'+
     '<label class="pt-check"><input type="checkbox" id="pt-x-use">启用此处的多色渐变</label>'+
@@ -82,9 +82,11 @@ export function features(root,api,{section,node}){
   const elements=new Map(sections.flatMap(s=>[...s.querySelectorAll('[id^="pt-x-"]')].map(el=>[el.id.slice(5),el])));
   const get=id=>elements.get(id);
   const dog=get('dog');
-  dog.src=new URL('./puppy-scroll.png',import.meta.url).href;
   function dogPreview(){
-    const {petSize,petFade}=current();
+    const {showPet,petSize,petFade}=current();
+    get('pet-options').hidden=!showPet;
+    if(!showPet)return;
+    if(!dog.hasAttribute('src'))dog.src=new URL('./puppy-scroll.png',import.meta.url).href;
     dog.style.width=dog.style.height=petSize+'px';
     dog.style.opacity=1-petFade/100;
   }

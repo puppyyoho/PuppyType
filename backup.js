@@ -40,7 +40,7 @@ export async function archive(data,fileStore,full,progress){
   return zip.finish();
 }
 
-export async function prepare(file,old,replace,store,progress,signal){
+export async function prepare(file,old,replace,store,progress,signal,fontKeys=['zh','en','ko','num']){
   const zip=file.type==='application/zip'||/\.zip$/i.test(file.name||'')?await readZip(file,true):null;
   const items=new Map(zip?.map(item=>[item.name,item]));
   const meta=items.get('puppytype.json');
@@ -96,7 +96,7 @@ export async function prepare(file,old,replace,store,progress,signal){
       check(p?.extras&&p.reading&&p.inks&&p.decor);
       const v=structuredClone(p);
       v.active=remap(p.active);v.quoteId=remap(p.quoteId);
-      for(const key of ['zh','en','ko','num'])v.extras[key]=remap(p.extras[key]);
+      for(const key of fontKeys)v.extras[key]=remap(p.extras[key]);
       for(const rule of v.plus?.rules||[])rule.font=remap(rule.font);
       for(const k of ['char','user']){
         const r=v.plus?.names?.[k];

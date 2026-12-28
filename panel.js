@@ -31,6 +31,13 @@ export function panel(root,api){
   .sheet .pt-tabs [aria-current=true]{color:var(--pt-a);background:var(--pt-s);font-weight:bold}
   .sheet .pt-tools [aria-pressed=true]{color:var(--gx-on,#fff);background:var(--pt-a)}
   .sheet .pt-note:not(:empty){padding:5px 16px;background:var(--pt-s);font-size:13px;max-height:56px;overflow:auto;flex-shrink:0}
+  .pt-part-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}
+  .sheet .pt-part-grid button{min-width:0;min-height:56px;padding:7px 3px;border-radius:11px;font-size:14px}
+  .pt-part-grid small{display:block;font-size:11px;line-height:1.6;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .pt-part-grid button[data-set] small{font-weight:600;color:var(--pt-a)}
+  .sheet .pt-part-grid button[aria-pressed=true] small{color:inherit}
+  #pt-part-sample{border-radius:10px;background:var(--pt-s);text-align:center;padding:12px 4px;font-size:20px;line-height:1.6}
+  #pt-part-note:empty{display:none}
   .sheet .pt-check{display:flex;align-items:center;gap:8px;margin:0;min-height:35px}
   .pt-check input,.pt-card input{flex:none;min-height:0;width:17px;height:17px;margin:0;accent-color:var(--pt-a)}
   .pt-line{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
@@ -177,8 +184,51 @@ export function panel(root,api){
   const sections=[...main.querySelectorAll(':scope > details')];
   const [presets,type,color,quotes,roles,effects,mix,automatic,compare,appearance,imports,warm]=sections;
   const more=features(root,api,{section,node});
+  const parts=section('parts','分区字体',`
+    <div class="pt-part-grid"></div>
+    <label><span id="pt-part-title"></span><select id="pt-part-font"></select></label>
+    <div id="pt-part-sample"></div>
+    <small role="status" id="pt-part-note"></small>
+    <small>选中区域后指定字体。用户和角色消息可覆盖普通正文，引用与「美化」中的设置同步。正则美化兼容中心仍可限制覆盖。</small>`);
+  const partGrid=parts.querySelector('.pt-part-grid'),partSelect=parts.querySelector('select');
+  const partButtons=new Map();
+  let selectedPart='partBody',optionSource;
+  const inheritPart=k=>['partInput','partName','partMeta'].includes(k)?'跟随界面':
+    ['partBody','partUI','partReason'].includes(k)?'跟随全局':'跟随正文';
+  for(const [key,label] of Object.entries(api.partLabels)){
+    const el=node('button',label+'<small></small>');
+    el.type='button';el.dataset.part=key;el.onclick=()=>{selectedPart=key;drawParts();};
+    partButtons.set(key,el);partGrid.append(el);
+  }
+  function drawParts(){
+    if(!parts.open||parts.hidden)return;
+    const source=root.getElementById('gaga-font-quote-face');
+    if(optionSource!==source.firstChild){
+      optionSource=source.firstChild;
+      partSelect.replaceChildren(...Array.from(source.children,c=>c.cloneNode(true)));
+    }
+    for(const [k,el] of partButtons){
+      const info=api.partInfo(k);
+      el.setAttribute('aria-pressed',String(k===selectedPart));el.toggleAttribute('data-set',!!info.id);
+      el.querySelector('small').textContent=info.name||inheritPart(k);
+      el.title=api.partLabels[k]+' · '+(info.name||inheritPart(k));
+    }
+    const info=api.partInfo(selectedPart);
+    $('part-title').textContent=api.partLabels[selectedPart]+'字体';
+    partSelect.options[0].textContent=inheritPart(selectedPart);
+    partSelect.value=info.id;
+    const sample=$('part-sample');
+    sample.textContent=({quote:'“月亮跟着我们走。”',partName:'小满 · 星野',partMeta:'#12 · 21:36 · 268 t',partStatus:'晴天 · 亲密度 88',partInput:'想和你说点什么…'})[selectedPart]||'月光落在窗台上 · Aa';
+    sample.style.fontStyle=selectedPart==='partItalic'?'italic':'normal';
+    sample.style.setProperty('font-weight',selectedPart==='partBold'?'700':'400','important');
+    if(info.family)sample.style.setProperty('font-family','"'+info.family+'", sans-serif','important');
+    else sample.style.removeProperty('font-family');
+    $('part-note').textContent=info.message||'';
+  }
+  parts.ontoggle=drawParts;
+  partSelect.onchange=()=>api.choosePart(selectedPart,partSelect.value);
   const groups=[
-    ['字体',[gallery,imports,more.diagnostics,mix,compare,warm]],
+    ['字体',[parts,gallery,imports,more.diagnostics,mix,compare,warm]],
     ['排版',[type,more.focus,more.scroll,focus]],
     ['美化',[color,quotes,more.colors,names,words,roles,effects]],
     ['预设',[presets,automatic]],
@@ -200,11 +250,11 @@ export function panel(root,api){
     if(i!==0){gallery.open=false;compare.open=false;api.hideGallery();}
     preview();
     if(i>0&&i<4&&!groups[i][1].some(n=>n.open))groups[i][1][0].open=true;
-    main.scrollTop=0;more.monitor();
+    main.scrollTop=0;more.monitor();drawParts();
   }
   groups.forEach(([name],i)=>{const el=node('button',name);el.type='button';el.onclick=()=>tab(i);nav.append(el);});
   root.getElementById('gx-compareNow').addEventListener('click',()=>{compare.open=true;});
-  for(const [key,el] of Object.entries({type,focus,color,quotes,names,words,roles,effects,mix,appearance})){
+  for(const [key,el] of Object.entries({parts,type,focus,color,quotes,names,words,roles,effects,mix,appearance})){
     const reset=node('button','恢复本项默认','pt-reset');reset.type='button';reset.onclick=()=>api.reset(key);
     el.querySelector('.inside').append(reset);
   }
@@ -246,6 +296,7 @@ export function panel(root,api){
   }
   function draw(){
     more.draw();
+    drawParts();
     const v=api.options();
     for(const [key,value] of Object.entries(v)){
       const el=$(key);if(!el||key==='rules')continue;
@@ -516,7 +567,7 @@ export function panel(root,api){
   $('add').onclick=()=>addRule(false);
   $('adopt').onclick=()=>addRule(true);
   draw();rules();tab(0);
-  return {draw,rules,tab,preview,monitor:more.monitor,dispose:more.dispose};
+  return {draw,rules,tab,preview,drawParts,monitor:more.monitor,dispose:more.dispose};
 
 
 }

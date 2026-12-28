@@ -18,7 +18,7 @@ export function gradient(p){
     [...p.stops].sort((a,b)=>a.pos-b.pos).map(s=>s.color+' '+s.pos+'%').join(',')+')';
 }
 export function defaults(){
-  return {focus:'off',fade:45,band:36,speed:32,hide:false,petSize:52,petFade:15,petDock:true,
+  return {focus:'off',fade:45,band:36,speed:32,showPet:false,petSize:52,petFade:15,petDock:true,
     low:false,compat:false,custom:'',allow:regions.map(()=>channels.map(()=>true)),
     paints:Object.fromEntries(Object.keys(targets).map((k,i)=>[k,palette(presets[i])])),saved:[]};
 }
@@ -26,7 +26,7 @@ export function normalize(t){
   const v=defaults();
   if(!t||typeof t!=='object')return v;
   const num=(x,min,max,def)=>Number.isFinite(x)?Math.max(min,Math.min(max,x)):def;
-  for(const k of ['hide','low','compat'])v[k]=t[k]===true;
+  for(const k of ['showPet','low','compat'])v[k]=t[k]===true;
   v.petDock=t.petDock!==false;
   for(const [key,a,b] of [['fade',10,85],['band',10,85],['speed',5,160],['petSize',36,80],['petFade',0,70]])v[key]=num(t[key],a,b,v[key]);
   if(['off','auto','tap'].includes(t.focus))v.focus=t.focus;
@@ -357,7 +357,7 @@ export function readingTools(doc,prefs){
       chat=next;focusKey='';
     }
     config=t;
-    if(!chat||config.hide){button?.remove();button=null;}
+    if(!chat||!config.showPet){button?.remove();button=null;}
     else{
       button??=puppyButton(doc,prefs,press);
       button.configure(t);

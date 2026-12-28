@@ -1148,6 +1148,14 @@ import {looks,makeLook,validBatch,nextBatch,autoIndex} from './word-packs.js';
     "font"
   ]
 };
+    const partLabels={
+      partBody:'正文',partUser:'用户消息',partChar:'角色消息',
+      quote:'引用',partItalic:'斜体',partBold:'粗体',
+      partReason:'思维链',partStatus:'状态栏',partName:'消息署名',
+      partMeta:'消息信息',partInput:'输入框',partUI:'界面 UI'
+    };
+    const partKeys=Object.keys(partLabels).filter(key=>key!=='quote');
+    for(const k of partKeys)schema[k]=[partLabels[k],'','font'];
     const defaults=Object.fromEntries(Object.entries(schema).map(([k,v])=>[k,v[1]]));
     const clone=value=>JSON.parse(JSON.stringify(value));
     const isHex=v=>typeof v==='string'&&/^#[0-9a-f]{6}$/i.test(v);
@@ -1213,6 +1221,7 @@ import {looks,makeLook,validBatch,nextBatch,autoIndex} from './word-packs.js';
           [0xd7b0,0xd7c6],[0xd7cb,0xd7fb],[0xffa0,0xffdc]],
       num:[[48,57],[0xff10,0xff19]]
     };
+    const fontKeys=[...Object.keys(ranges),...partKeys];
     function restrictRange(value,slot){
       const hits=[];
       for(const raw of (value||'U+0-10FFFF').split(',')){
@@ -1395,11 +1404,12 @@ import {looks,makeLook,validBatch,nextBatch,autoIndex} from './word-packs.js';
     }
     async function reset(key){
       const p=snapshot(),x=p.extras;
-      const keys={type:['tracking','indent',...insetKeys,'strict'],appearance:['panel'],mix:Object.keys(ranges),
+      const keys={type:['tracking','indent',...insetKeys,'strict'],appearance:['panel'],mix:Object.keys(ranges),parts:partKeys,
         roles:Object.keys(x).filter(k=>/^(user|char)/.test(k)),
         effects:Object.keys(x).filter(k=>/^(shade|blur|offset|stroke|emphasis|markColor|markAlpha|body|italic|bold)/.test(k))};
       for(const k of keys[key]||[])x[k]=defaults[k];
       if(key==='font'){p.active='';p.weight='';p.plus.regexFirst=false;}
+      if(key==='parts')p.quoteId='';
       if(key==='type')for(const k of ['line','para','uiSize','bodySize']){p.reading[k+'On']=false;p.reading[k]=initialReading[k];}
       if(key==='quotes'){
         p.quoteId='';p.quoteSize=100;p.decor={...initialDecor};x.marks='default';
@@ -1418,7 +1428,7 @@ import {looks,makeLook,validBatch,nextBatch,autoIndex} from './word-packs.js';
       recent=[id,...recent.filter(n=>n!==id)].slice(0,20);persist();
     }
     function fontInUse(id){
-      return id===activeId||id===quoteId||Object.keys(ranges).some(k=>extras[k]===id)||
+      return id===activeId||id===quoteId||fontKeys.some(k=>extras[k]===id)||
         allRules(plus).some(r=>r.font===id);
     }
     async function removeFonts(ids){
@@ -1432,7 +1442,7 @@ import {looks,makeLook,validBatch,nextBatch,autoIndex} from './word-packs.js';
       studio.recent=recent.filter(keep);
       studio.stars=studio.stars.filter(keep);
       studio.groups=studio.groups.map(([name,list])=>[name,list.filter(keep)]);
-      for(const k of Object.keys(ranges))if(removed.has(studio.extras[k]))studio.extras[k]='';
+      for(const k of fontKeys)if(removed.has(studio.extras[k]))studio.extras[k]='';
       for(const r of allRules(studio.plus))if(removed.has(r.font))r.font='';
       const values=new Map([[storeKey,JSON.stringify(next)],[studioKey,JSON.stringify(studio)]]);
       if(removed.has(quoteId))values.set(quoteKey,JSON.stringify({id:'',size:quoteSize}));
@@ -1459,6 +1469,7 @@ import {looks,makeLook,validBatch,nextBatch,autoIndex} from './word-packs.js';
       const entries=()=>[...builtins,...state.entries];
       panelUI=panel(ui,{enabled:true,toggle:togglePlugin,reset,history,tell,makeRule,set:setPlus,options:()=>plus,entries,hideGallery:()=>library?.close(),
         reader,inspect,darkPaper,cancelInspection:()=>inspection?.abort(),
+        partLabels,partInfo,choosePart,
         scroll(){reader.update(plus.tools);if(reader.running())reader.resume();else reader.start();dialog.close();},
         speakerNames:()=>speakerNames(win.SillyTavern?.getContext?.()),
         shuffle:()=>setPlus('wordBatch',nextBatch(plus.wordBatch),true),
@@ -1546,7 +1557,7 @@ import {looks,makeLook,validBatch,nextBatch,autoIndex} from './word-packs.js';
           }
           const input=kind==='rollback'?await fileStore('get',point):source;
           if(!input)throw Error('还没有可恢复的还原点。');
-          next=await svc.prepare(input,old,replace,fileStore,progress,signal);
+          next=await svc.prepare(input,old,replace,fileStore,progress,signal,fontKeys);
           signal.throwIfAborted();
           if(next.missing.length&&!win.confirm('缺少 '+next.missing.length+' 款本机字体，将跳过相应字体并回退。仍要继续吗？'))throw Error('已取消恢复');
           if(replace){
@@ -1605,12 +1616,17 @@ import {looks,makeLook,validBatch,nextBatch,autoIndex} from './word-packs.js';
       for(const [key,a] of extraFonts){
         if(!a.ready||key.startsWith('tile')||key.startsWith('proof-'))continue;
         faces.push(...a.faces);
-        if(ranges[key])mix.push(a.name);else if(!key.startsWith('word-'))demo[key]=a.name;
+        if(ranges[key])mix.push(a.name);else if(trials.includes(key))demo[key]=a.name;
       }
       const custom=Object.values(plus.tools.paints).some(p=>p.on)||mix.length||demo.a||demo.b||demo.c||extras.tracking||extras.inset||extras.splitInset||extras.indent||extras.strict||
         extras.shade||extras.stroke||extras.marks!=='default'||extras.emphasis!=='none'||
         extras.bodyGrad||extras.italicGrad||extras.boldGrad||extras.userOn||extras.userQOn||extras.charOn||extras.charQOn;
-      typography.setStudio(custom||plus.reading?protectedExtras():null,mix,demo,faces,runtime());
+      const parts={};
+      for(const k of partKeys){
+        const asset=extraFonts.get('part-'+extras[k]);
+        if(asset?.ready)parts[k]=asset.name;
+      }
+      typography.setStudio(custom||plus.reading||Object.keys(parts).length?protectedExtras():null,mix,demo,faces,{...runtime(),parts});
       syncCards();
     }
     function discard(key){
@@ -1671,15 +1687,54 @@ import {looks,makeLook,validBatch,nextBatch,autoIndex} from './word-packs.js';
         if(!tile&&entry.kind!=='file')asset.repair=makeRepair(entry,specs,asset.faces,asset.name,paintStudio);
         asset.ready=true;
         if(!tile)paintStudio();
+        if(key.startsWith('part-'))panelUI?.drawParts();
       }catch(error){
         if(signal.aborted)return;
         discard(key);if(tile)return;paintStudio();
         const msg=entry.name+' · '+failure(error);
-        if(ui)gx(ranges[key]?'mixNote':'compareNote').textContent=msg;
+        if(key.startsWith('part-')){
+          partErrors.set(id,msg);
+          panelUI?.drawParts();
+        }else if(ui)gx(ranges[key]?'mixNote':'compareNote').textContent=msg;
         note(msg);
       }
     }
-    function syncMix(){for(const key of Object.keys(ranges))void loadExtra(key,extras[key]);}
+    const partErrors=new Map();
+    function partInfo(key){
+      const quote=key==='quote';
+      const id=quote?(quoteRequest?nextQuote:quoteId):extras[key];
+      const asset=quote?quoteAsset:extraFonts.get('part-'+id);
+      const name=byId(id)?.name||'';
+      const loaded=quote?asset?.name:asset?.ready?asset.name:'';
+      const parent=['partInput','partName','partMeta'].includes(key)?'partUI':
+        ['partUI','partBody','partReason'].includes(key)?'':'partBody';
+      const inherited=parent&&extraFonts.get('part-'+extras[parent]);
+      const family=loaded||(inherited?.ready?inherited.name:alias);
+      let message=quote?quoteStatus:partErrors.get(id)||(id&&!loaded?'正在加载…':'');
+      if(key==='partStatus'&&plus.regexFirst)message='已开启「正则字体优先」，状态栏会保留自身字体。';
+      const region=key==='partStatus'?0:key==='partReason'?1:-1;
+      if(region>=0&&plus.tools.compat&&!plus.tools.allow[region][0]){
+        message='「设置 → 正则美化兼容中心」已禁止覆盖此区域的字体。';
+      }
+      return {id,name,family,message};
+    }
+    function choosePart(key,id){
+      if(key==='quote')return chooseQuote(id);
+      if(!partKeys.includes(key)||(id&&!byId(id)))return;
+      extras[key]=id;
+      syncParts();paintStudio();persist();remember();panelUI?.drawParts();
+    }
+    function syncParts(){
+      // Multiple regions can share the same registered faces and object URLs.
+      const ids=new Set(partKeys.map(k=>extras[k]).filter(Boolean));
+      for(const [key,asset] of extraFonts)if(key.startsWith('part-')&&!ids.has(asset.id))discard(key);
+      partErrors.clear();
+      for(const id of ids)void loadExtra('part-'+id,id);
+    }
+    function syncMix(){
+      for(const key of Object.keys(ranges))void loadExtra(key,extras[key]);
+      syncParts();
+    }
     function theme(){
       if(!ui)return;
       const sheet=ui.querySelector('.sheet');
@@ -1877,7 +1932,7 @@ import {looks,makeLook,validBatch,nextBatch,autoIndex} from './word-packs.js';
     function shareCode(){
       const data=snapshot(),refs={};
       for(const r of Object.values(data.plus.names))r.nickname='';
-      for(const id of [data.active,data.quoteId,...Object.keys(ranges).map(key=>data.extras[key]),...allRules(data.plus).map(r=>r.font)]){
+      for(const id of [data.active,data.quoteId,...fontKeys.map(key=>data.extras[key]),...allRules(data.plus).map(r=>r.font)]){
         const e=byId(id);
         if(e&&e.kind!=='builtin')refs[id]={family:e.family,name:e.name};
       }
@@ -1902,7 +1957,7 @@ import {looks,makeLook,validBatch,nextBatch,autoIndex} from './word-packs.js';
       }
       const data=obj.data;
       data.active=resolve(data.active);data.quoteId=resolve(data.quoteId);
-      for(const key of Object.keys(ranges))data.extras[key]=resolve(data.extras[key]);
+      for(const key of fontKeys)data.extras[key]=resolve(data.extras[key]);
       if(Array.isArray(data.plus?.rules))for(const r of data.plus.rules)r.font=resolve(r.font);
       for(const k of ['user','char']){
         const r=data.plus?.names?.[k];
@@ -2612,6 +2667,7 @@ import {looks,makeLook,validBatch,nextBatch,autoIndex} from './word-packs.js';
       picker.value=choice;
       drawStar();
       field('quote-face').value=quoteRequest?nextQuote:quoteId;
+      panelUI?.drawParts();
       field('quote-feedback').textContent=quoteStatus;
       field('preview-name').textContent=byId(activeId)?.name || '酒馆原字体';
       field('manage').hidden=!state.entries.some(e=>e.id===choice);
@@ -3048,6 +3104,49 @@ function ruleCss(sel,r,root){
       if(blocked&&(extra?.bodyGrad||readingPrefs?.gradient))css+='#chat '+blocked+'{-webkit-text-fill-color:currentColor}';
       return css;
     }
+    function partRules(root){
+      const parts=runtimePrefs.parts;
+      if(!parts||!Object.keys(parts).length)return '';
+      const preview=root===shadow;
+      if(!preview&&root!==page&&embeddedInMessage(root))return '';
+      const rank=':not(#pt-f1#pt-f2#pt-f3#pt-f4#pt-f5#pt-f6#pt-f7#pt-f8)';
+      const filter=without(root,'font');
+      const plain=':not(:where(code,code *,pre,pre *,kbd,kbd *,samp,samp *))';
+      const quote=quoteName?':not(:where(q,q *,blockquote,blockquote *,.quote,.quote *,.sample-quote,.sample-quote *))':'';
+      const regular=runtimePrefs.regexFirst&&!preview;
+      const stack=name=>'"'+name+'",'+(family?'"'+family+'",':'')+fallback;
+      let result='';
+      function apply(key,selector,skip='',children=true){
+        if(!parts[key])return;
+        const target=':where('+selector+')',end=rank+text+filter+plain+skip;
+        result+=target+end+(children?','+target+' '+end:'')+'{font-family:'+stack(parts[key])+' !important}';
+      }
+      const meta=':is(.timestamp,.mesIDDisplay,.tokenCounterDisplay,.mes_timer,.mes_tokens,.mes_time)';
+      const ui=preview?'.sheet':'#top-settings-holder,#top-bar,#send_form,#extensionsMenu,#options,#optionsPopout,#left-nav-panel,#right-nav-panel,#extensions_settings,#extensions_settings2,.drawer-content,.popup,body>dialog,.mes_buttons,.extraMesButtons,.mes .ch_name,.mes .name_text,.mes .mes_name,.mes [data-role="name"],'+meta;
+      const uiSkip=preview?':not(:where(.proof,.proof *,.example,.example *,#pt-part-sample,.gx-ko-sample,[id^="gx-demo-"]))':
+        ':not(:where('+messageBox+','+messageBox+' *))';
+      apply('partUI',ui,uiSkip);
+      if(preview)apply('partUI','.proof-top');
+      else{
+        apply('partInput','#send_textarea,#send_form textarea,#send_form [contenteditable="true"]');
+        apply('partName','#chat .mes .name_text,#chat .mes .ch_name .name,#chat .mes .mes_name,#chat .mes [data-role="name"]');
+        apply('partMeta','#chat .mes '+meta);
+      }
+      const reason=':is(.mes_reasoning,.mes_reasoning_content,.reasoning-content,[data-role="reasoning-content"])';
+      const body=preview?'.sample-body':'.mes_text';
+      const bodySkip=quote+(preview?'':':not(:where('+reason+','+reason+' *))');
+      apply('partBody',body,bodySkip,!regular);
+      if(!preview){
+        apply('partUser','.mes[is_user="true" i] .mes_text',bodySkip,!regular);
+        apply('partChar','.mes[is_user="false" i] .mes_text',bodySkip,!regular);
+        apply('partReason',reason,quote,!regular);
+      }
+      const emphasisSkip=quote+(regular?outsideCards:'');
+      apply('partItalic',preview?'.sample-italic':messageBox+' :is(em,i,.italic,.italics,[style*="font-style: italic" i],[style*="font-style:italic" i])',emphasisSkip);
+      apply('partBold',preview?'.sample-bold':messageBox+' :is(b,strong)',emphasisSkip);
+      if(!preview&&!regular)apply('partStatus',messageBox+' :is([role="status"],[data-status],[data-status-bar],[class*="status" i],[id*="status" i],[class*="状态栏"],[id*="状态栏"])',quote);
+      return result;
+    }
     function css(root) {
       // Two IDs give these user-selected overrides precedence over themed control styles.
       const scope = root.host ? '' : ':root ';
@@ -3089,7 +3188,7 @@ function ruleCss(sel,r,root){
           '#chat [data-pt-contrast="light"]{color:#fffaf2!important;-webkit-text-fill-color:currentColor!important}';
       }
       if(colorFilter(root)&&(extra?.bodyGrad||readingPrefs?.gradient))rules+=cards+'{-webkit-text-fill-color:currentColor}';
-      return rules+quoteRules(root)+inkRules(root)+extraCss(root,embedded)+wordStyle(root);
+      return rules+quoteRules(root)+inkRules(root)+extraCss(root,embedded)+partRules(root)+wordStyle(root);
     }
     function draw(root, item) {
       const owner = root.ownerDocument || root;
