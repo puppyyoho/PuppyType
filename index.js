@@ -658,7 +658,9 @@ import {looks,makeLook,validBatch,nextBatch,autoIndex} from './word-packs.js';
 
     function schedulePalette(){win.clearTimeout(autoTimer);autoTimer=win.setTimeout(refreshPalette,180);}
     function styleLoaded(e){if(e.target?.matches?.('link[rel~="stylesheet"]'))schedulePalette();}
+    let paletteTargets;
     function stopPalette(){
+      paletteTargets=null;
       ++wallVersion;wallURL='';wallSample=null;wallNodes=[];
       page.removeEventListener('transitionend',watchWallEvent,true);
       page.removeEventListener('visibilitychange',watchWallEvent);
@@ -668,7 +670,10 @@ import {looks,makeLook,validBatch,nextBatch,autoIndex} from './word-packs.js';
     }
     function syncWatch(){
       if(!needsPalette()){stopPalette();return;}
+      const chat=page.getElementById('chat');
+      if(isTT&&watcher&&(paletteTargets.chat!==chat||paletteTargets.body!==page.body||paletteTargets.head!==page.head))stopPalette();
       if(watcher)return;
+      if(isTT)paletteTargets={chat,body:page.body,head:page.head};
       const own=record=>{const n=record.target.nodeType===1?record.target:record.target.parentElement;
         if(n?.closest?.('style[data-gaga-type]'))return true;
         return record.target===page.head && record.type==='childList' && [...record.addedNodes,...record.removedNodes].every(x=>x.matches?.('style[data-gaga-type]'));
@@ -678,7 +683,7 @@ import {looks,makeLook,validBatch,nextBatch,autoIndex} from './word-packs.js';
         return !own(r);
       }))schedulePalette();});
       const opt={attributes:true,attributeFilter:['class','style','data-theme','data-color-scheme']};
-      for(const n of [page.documentElement,page.body,page.getElementById('chat')])if(n)watcher.observe(n,opt);
+      for(const n of [page.documentElement,page.body,chat])if(n)watcher.observe(n,opt);
       watcher.observe(page.body,{...opt,childList:true});
       page.addEventListener('transitionend',watchWallEvent,true);
       page.addEventListener('visibilitychange',watchWallEvent);
@@ -833,9 +838,36 @@ import {looks,makeLook,validBatch,nextBatch,autoIndex} from './word-packs.js';
       for(const k of ['from','to'])if(/^#[0-9a-f]{6}$/i.test(saved?.[k]))reading[k]=saved[k].toUpperCase();
       for(const [k,min,max] of [['angle',0,360],['line',1.2,3],['para',0,2.5],['bodySize',12,36],['uiSize',12,24]])if(Number.isFinite(saved?.[k]))reading[k]=Math.max(min,Math.min(max,saved[k]));
     }catch(_){}
-    let readingFrame=0;
-    function applyReading(){
-      previewSurface();
+    let readingFrame=0,redrawSize,sizeTimer;
+    const pendingSizes=new Set();
+    function flushSizes(){
+      win.clearTimeout(sizeTimer);
+      if(!pendingSizes.size||closed)return;
+      win.cancelAnimationFrame(readingFrame);readingFrame=0;
+      applyReading();
+      typography.commit();
+      if(pendingSizes.has('reader'))persist();
+      if(pendingSizes.has('normal')){
+        try{prefs.setItem(readingKey,JSON.stringify(reading));}
+        catch(_){status='字号已生效，浏览器未能保存';render();}
+      }
+      pendingSizes.clear();
+      remember();
+    }
+    function sizeEdited(mode,save){
+      redrawSize?.();
+      pendingSizes.add(mode);
+      if(save){flushSizes();return;}
+      // Let typography batch the preview in one frame. A WebView can lose the
+      // final change event when the gesture or the activity is interrupted.
+      applyReading(false);
+      if(isTT){
+        win.clearTimeout(sizeTimer);
+        sizeTimer=win.setTimeout(flushSizes,160);
+      }
+    }
+    function applyReading(preview=true){
+      if(preview)previewSurface();
       const r=reading.page&&palette?{...reading,from:palette.from,to:palette.to}:{...reading};
       for(const k of ['from','to'])r[k]=protectColor(r[k],!reading.page);
       if(plus.reading)Object.assign(r,{bodySizeOn:true,bodySize:plus.size,lineOn:true,line:plus.line,paraOn:true,para:plus.para,gradient:r.gradient&&!simple()});
@@ -853,6 +885,19 @@ import {looks,makeLook,validBatch,nextBatch,autoIndex} from './word-packs.js';
       ];
       const ctrl=k=>field('read-'+k);
       for(const key of ['bodySize','uiSize'])ctrl(key).step='0.1';
+      const sizeLabel=ui.querySelector('label[for="gaga-font-read-bodySize"]');
+      redrawSize=()=>{
+        const mode=plus.reading,value=mode?plus.size:reading.bodySize;
+        ctrl('bodySizeOn').closest('label').hidden=mode;
+        sizeLabel.textContent=mode?'正文字号（阅读模式）':'正文字号';
+        ctrl('bodySize-reset').textContent=mode?'恢复阅读模式字号':'恢复正文字号';
+        ctrl('bodySize').value=String(value);
+        ctrl('bodySize-out').textContent=mode||reading.bodySizeOn?value+' px':'跟随主题';
+        if(pt('size')&&pt('size-val')){
+          pt('size').value=String(plus.size);
+          pt('size-val').textContent=plus.size+' px';
+        }
+      };
       const selector=ctrl('preset');
       selector.replaceChildren(option('page','跟随自动配色来源'),...presets.map(([label],i)=>option(String(i),label)),option('custom','自定义'));
       function draw(){
@@ -865,7 +910,8 @@ import {looks,makeLook,validBatch,nextBatch,autoIndex} from './word-packs.js';
         if(reading.page&&palette){ctrl('from').value=palette.from;ctrl('to').value=palette.to;}
         ctrl('gradient-controls').hidden=!reading.gradient;
         ctrl('strip').style.background='linear-gradient('+reading.angle+'deg,'+ctrl('from').value+','+ctrl('to').value+')';
-        for(const k of ['bodySize','uiSize'])ctrl(k+'-out').textContent=reading[k+'On']?reading[k]+' px':'跟随主题';
+        redrawSize();
+        ctrl('uiSize-out').textContent=reading.uiSizeOn?reading.uiSize+' px':'跟随主题';
         ctrl('angle-out').textContent=reading.angle+'°';
         ctrl('line-out').textContent=reading.lineOn?Number(reading.line.toFixed(2))+' 倍':'跟随主题';
         ctrl('para-out').textContent=reading.paraOn?Number(reading.para.toFixed(2))+' em':'跟随主题';
@@ -890,15 +936,26 @@ import {looks,makeLook,validBatch,nextBatch,autoIndex} from './word-packs.js';
       for(const k of Object.keys(reading).filter(k=>k!=='page')){
         const el=ctrl(k);
         function read(save){
+          if(k==='bodySizeOn'){
+            reading.bodySizeOn=el.checked;
+            sizeEdited('normal',save);return;
+          }
+          if(k==='bodySize'){
+            if(plus.reading){setPlus('size',Number(el.value),save);return;}
+            reading.bodySize=Number(el.value);reading.bodySizeOn=true;
+            ctrl('bodySizeOn').checked=true;
+            sizeEdited('normal',save);return;
+          }
           if((k==='from'||k==='to')&&reading.page){if(palette){reading.from=palette.from;reading.to=palette.to;}reading.page=false;}
           reading[k]=el.type==='checkbox'?el.checked:el.type==='range'?Number(el.value):el.value.toUpperCase();
-          if(['line','para','bodySize','uiSize'].includes(k))reading[k+'On']=true;
+          if(['line','para','uiSize'].includes(k))reading[k+'On']=true;
           update(save);
         }
         el.addEventListener('input',()=>read(false));
         el.addEventListener('change',()=>read(true));
       }
       for(const k of ['bodySize','uiSize'])ctrl(k+'-reset').addEventListener('click',()=>{
+        if(k==='bodySize'&&plus.reading){setPlus('size',initialPlus.size,true);return;}
         reading[k+'On']=false;update(true);
       });
       redrawGradient=draw;draw();
@@ -1198,7 +1255,7 @@ import {looks,makeLook,validBatch,nextBatch,autoIndex} from './word-packs.js';
     const clock={cycle:false,dayStart:'07:00',nightStart:'19:00',day:'',night:'',...memory.clock};
     let baseline=memory.baseline||null;
     let chosen=presets[0]?.id||'',lastAuto='',autoTimerId,roleTimer,themeWatch,themeTimer,studioFrame=0,closed=false;
-    let detachChat=null,lastNote='',controlled=!!baseline;
+    let detachChat=null,chatBus,lastNote='',controlled=!!baseline;
     const gx=k=>ui?.getElementById('gx-'+k);
     function note(message){
       lastNote=message;
@@ -1277,7 +1334,7 @@ import {looks,makeLook,validBatch,nextBatch,autoIndex} from './word-packs.js';
     let plus=sanitizePlus(memory.plus),panelUI,library,infoTimer,optionsFrame,restoring=false;
     const groups=new Map(Array.isArray(memory.groups)?memory.groups:[]);
     let recent=(memory.recent||[]).filter(byId);
-    const reader=readingTools(page,prefs);
+    const reader=readingTools(page,prefs,isTT);
     let inspection,lightMode=plus.tools.low;
     const wordFonts=new Set();
     const words=keywordEngine(page,()=>win.SillyTavern?.getContext?.(),id=>{
@@ -1358,8 +1415,11 @@ import {looks,makeLook,validBatch,nextBatch,autoIndex} from './word-packs.js';
       redrawInk?.();panelUI?.draw();
     }
     function setPlus(key,value,save){
+      if(key==='reading')flushSizes();
       if(key==='randomWords'&&value&&!plus.wordBatch)plus.wordBatch=nextBatch();
       plus[key]=value;
+      if(key==='size'){sizeEdited('reader',save);return;}
+      if(key==='reading')redrawSize?.();
       if(key==='tools'&&!save){
         if(!optionsFrame)optionsFrame=win.requestAnimationFrame(()=>{
           optionsFrame=0;reader.update(plus.tools);applyReading();paintStudio();
@@ -1367,7 +1427,7 @@ import {looks,makeLook,validBatch,nextBatch,autoIndex} from './word-packs.js';
         return;
       }
       if(key==='inset')plus.insetLeft=plus.insetRight=value;
-      if(save){persist();effectUpdate();remember();}
+      if(save){persist();effectUpdate();if(key==='reading')typography.commit();remember();}
       else if(!optionsFrame)optionsFrame=win.requestAnimationFrame(()=>{optionsFrame=0;effectUpdate();});
     }
     const past=[],future=[],prevKey=storeKey+'-previous';
@@ -1809,6 +1869,7 @@ import {looks,makeLook,validBatch,nextBatch,autoIndex} from './word-packs.js';
       const rev=++applying;
       try{
         const p=sanitize(raw);
+        win.clearTimeout(sizeTimer);pendingSizes.clear();
         Object.assign(reading,p.reading);Object.assign(decor,p.decor);Object.assign(inks,p.inks);
         extras=p.extras;plus=p.plus;autoOn=p.autoOn;source=p.source;quoteSize=p.quoteSize;
         commit(state.entries,state.active,p.weight);
@@ -1885,28 +1946,36 @@ import {looks,makeLook,validBatch,nextBatch,autoIndex} from './word-packs.js';
       roleTimer=win.setTimeout(()=>{
         if(closed||(isTT&&page.hidden))return;
         connectChat();evaluate();syncWords();panelUI?.preview();
-        if(isTT){mountEntries();recoverView();}
+        if(isTT){mountEntries();if(watcher)syncWatch();recoverView();}
         else syncCards(true);
       },180);
     }
     function connectChat(){
-      if(detachChat)return;
+      if(detachChat&&!isTT)return;
       try{
         const ctx=win.SillyTavern?.getContext?.();
         const bus=ctx?.eventSource;
         const types=ctx?.eventTypes||ctx?.event_types;
-        if(!bus?.on||!types?.CHAT_CHANGED)return;
+        if(!bus?.on||!types?.CHAT_CHANGED||bus===chatBus)return;
+        if(detachChat){
+          detachChat();
+          reader.stop();words.generating(false);
+        }
         const events=new Set([types.CHAT_CHANGED]);
         if(isTT)for(const type of [types.APP_READY,types.EXTENSION_SETTINGS_LOADED])if(type)events.add(type);
         const hooks=[...events].map(type=>[type,checkRole]);
         hooks.push([types.CHAT_CHANGED,()=>{reader.stop();words.generating(false);}],
           [types.GENERATION_STARTED,()=>words.generating(true)],[types.GENERATION_ENDED,()=>words.generating(false)],
           [types.GENERATION_STOPPED,()=>words.generating(false)]);
-        detachChat=()=>{for(const [type,fn] of hooks)if(type)(bus.removeListener||bus.off)?.call(bus,type,fn);};
+        chatBus=bus;
+        detachChat=()=>{
+          chatBus=null;detachChat=null;
+          for(const [type,fn] of hooks)if(type)(bus.removeListener||bus.off)?.call(bus,type,fn);
+        };
         for(const [type,fn] of hooks)if(type)bus.on(type,fn);
       }catch(_){}
     }
-    function onVisibility(){if(!page.hidden)checkRole();}
+    function onVisibility(){if(page.hidden)flushSizes();else checkRole();}
     function fallbackChange(e){
       if(!detachChat&&e.target?.closest?.('.character_select,.group_select,#option_select_chat,#options_select_chat,.select_chat_block')){
         reader.stop();words.generating(false);checkRole();
@@ -2102,7 +2171,7 @@ import {looks,makeLook,validBatch,nextBatch,autoIndex} from './word-packs.js';
           persist();evaluate(true);
         },'change');
       }
-      dialog.addEventListener('close',()=>{panelUI?.monitor();previewPage=null;themeWatch?.disconnect();closeTrials();panelUI?.preview();});
+      dialog.addEventListener('close',()=>{flushSizes();panelUI?.monitor();previewPage=null;themeWatch?.disconnect();closeTrials();panelUI?.preview();});
     }
     function studioOpen(){
       reader.pause();panelUI?.draw();panelUI?.monitor();
@@ -2118,6 +2187,8 @@ import {looks,makeLook,validBatch,nextBatch,autoIndex} from './word-packs.js';
       page.addEventListener('click',fallbackChange,true);
       win.addEventListener('focus',checkRole);
       if(isTT){
+        page.addEventListener('resume',checkRole);
+        page.addEventListener('freeze',flushSizes);
         win.addEventListener('pageshow',checkRole);
         win.addEventListener('online',onOnline);
         startupTimer=win.setTimeout(checkRole,1800);
@@ -2126,6 +2197,7 @@ import {looks,makeLook,validBatch,nextBatch,autoIndex} from './word-packs.js';
     }
     function studioStop(){
       closed=true;++applying;
+      win.clearTimeout(sizeTimer);pendingSizes.clear();redrawSize=null;
       panelUI?.dispose();reader.dispose();inspection?.abort();
       stopCards();
       themeWatch?.disconnect();detachChat?.();
@@ -2133,6 +2205,8 @@ import {looks,makeLook,validBatch,nextBatch,autoIndex} from './word-packs.js';
       page.removeEventListener('click',fallbackChange,true);
       win.removeEventListener('focus',checkRole);
       if(isTT){
+        page.removeEventListener('resume',checkRole);
+        page.removeEventListener('freeze',flushSizes);
         win.removeEventListener('pageshow',checkRole);
         win.removeEventListener('online',onOnline);
         win.clearTimeout(startupTimer);win.clearTimeout(retryTimer);
@@ -2258,7 +2332,8 @@ import {looks,makeLook,validBatch,nextBatch,autoIndex} from './word-packs.js';
     }
     // Retry only a failed restore, never a later manual choice or a disabled plugin.
     let pendingRestore='',startupTimer,retryTimer,retryAfter=0;
-    function onOnline(){retryAfter=0;checkRole();}
+    let reconnectPending=false;
+    function onOnline(){retryAfter=0;reconnectPending=true;checkRole();}
     async function restoreFont(id,initial){
       const job=select(id),token=request;
       await job;
@@ -2271,6 +2346,13 @@ import {looks,makeLook,validBatch,nextBatch,autoIndex} from './word-packs.js';
       if(closed||page.hidden||restoring)return;
       typography.recover();
       syncCards(true);
+      if(reconnectPending&&win.navigator.onLine!==false&&!batchJob){
+        reconnectPending=false;
+        if(quoteId&&!quoteAsset&&!quoteRequest&&byId(quoteId))void chooseQuote(quoteId);
+        // Only retry selected fonts. loadExtra skips registered and pending assets.
+        syncMix();
+        for(const id of wordFonts)if(byId(id))void loadExtra('word-'+id,id);
+      }
       if(!pendingRestore||loading||batchJob||Date.now()<retryAfter)return;
       if(byId(pendingRestore)?.kind!=='file'&&win.navigator.onLine===false)return;
       void restoreFont(pendingRestore,false);
@@ -2746,7 +2828,8 @@ import {looks,makeLook,validBatch,nextBatch,autoIndex} from './word-packs.js';
     else if(isTT)void restoreFont(state.active,true);
     else void select(state.active);
     studioStart();
-    return {attach,studioOpen,locked:()=>restoring,dispose(){
+    return {attach,studioOpen,flushSizes,checkRole,locked:()=>restoring,dispose(){
+      flushSizes();
       words.stop();library?.close();backupJob.abort();win.clearTimeout(infoTimer);win.cancelAnimationFrame(optionsFrame);
       batchJob?.abort();
       studioStop();
@@ -3198,9 +3281,42 @@ function ruleCss(sel,r,root){
         item.faces = faces;
       }
       const rules = css(root);
-      if (item.style.textContent !== rules) item.style.textContent = rules;
+      const guarded=isTT&&root===page;
+      if (item.style.textContent !== rules || (guarded&&lostRules(item))) item.style.textContent = rules;
       if (item.style.getRootNode()!==root) (root.host ? root : owner.head || owner.documentElement).append(item.style);
       if(item.style.sheet?.disabled)item.style.sheet.disabled=false;
+      if(!guarded)return;
+      item.expected=rules;
+      item.ruleCount=item.style.sheet?.cssRules?.length;
+      if(item.style.media)item.style.removeAttribute('media');
+      if(item.head!==owner.head){
+        item.guard?.disconnect();
+        item.head=owner.head;
+        if(item.head){
+          // Watch just our stylesheet and its container. Bound retries if another
+          // extension repeatedly removes the sheet.
+          item.guard=new page.defaultView.MutationObserver(records=>{
+            if(records&&item.style.isConnected&&records.every(r=>r.target===item.head))return;
+            if(dead||page.hidden||item.repairTimer||intact(item))return;
+            const now=Date.now();
+            if(!item.repairStart||now-item.repairStart>2000){item.repairStart=now;item.attempts=0;}
+            if(item.attempts>=3)return;
+            item.repairTimer=page.defaultView.setTimeout(()=>{
+              item.repairTimer=0;
+              if(!dead&&!page.hidden&&!intact(item)){item.attempts++;commit();}
+            },60);
+          });
+          item.guard.observe(item.head,{childList:true});
+          item.guard.observe(item.style,{childList:true,characterData:true,subtree:true,attributes:true,attributeFilter:['media','disabled']});
+        }
+      }
+    }
+    function lostRules(item){
+      return item.ruleCount!==undefined&&item.style.sheet?.cssRules?.length!==item.ruleCount;
+    }
+    function intact(item){
+      return item.head===page.head&&item.style.isConnected&&item.style.sheet&&!item.style.sheet.disabled&&
+        !item.style.media&&item.style.textContent===item.expected&&!lostRules(item);
     }
     function visit(node) {
       if (node.shadowRoot) add(node.shadowRoot);
@@ -3219,6 +3335,8 @@ function ruleCss(sel,r,root){
       }
     }
     function remove(root, item) {
+      item.guard?.disconnect();
+      if(item.repairTimer)page.defaultView.clearTimeout(item.repairTimer);
       root.removeEventListener('pointerdown',interacted,true);
       root.removeEventListener('focusin',interacted,true);
       if (item.unload) root.defaultView?.removeEventListener('pagehide',item.unload);
@@ -3264,7 +3382,7 @@ function ruleCss(sel,r,root){
       const item=roots.get(page);
       if(item){
         for(const face of faces)if(!page.fonts.has(face))page.fonts.add(face);
-        if(!refreshFrame&&item.style.isConnected&&item.style.textContent&&item.style.sheet&&!item.style.sheet.disabled)return;
+        if(!refreshFrame&&(isTT?intact(item):item.style.isConnected&&item.style.textContent&&item.style.sheet&&!item.style.sheet.disabled))return;
       }
       commit();
     }
@@ -3397,17 +3515,59 @@ function ruleCss(sel,r,root){
       });
       dialog.addEventListener('close',()=>menuEntry?.focus({preventScroll:true}));
     }
+    if(isTT&&!dialog.isConnected){
+      dialog.removeAttribute('open');
+      doc.body.append(dialog);
+    }
     if(!dialog.open)dialog.showModal();
     fonts?.studioOpen();
   }
-  let mountTimer;
+  let mountTimer,hostObserver,hostTimer,watched;
+  function checkHost(){
+    if(disposed||doc.hidden||!doc.body||!doc.head)return;
+    const changed=watched&&(watched.chat!==doc.getElementById('chat')||watched.head!==doc.head||watched.body!==doc.body);
+    mountEntries();
+    if(changed)fonts?.checkRole();
+  }
+  function scheduleHost(){
+    if(disposed||hostTimer||doc.hidden)return;
+    hostTimer=window.setTimeout(()=>{hostTimer=0;checkHost();},80);
+  }
+  function watchHost(menu,settings){
+    const chat=doc.getElementById('chat');
+    if(watched&&watched.menu===menu&&watched.settings===settings&&watched.chat===chat&&
+       watched.head===doc.head&&watched.body===doc.body&&watched.parents.every(n=>n.isConnected))return;
+    hostObserver??=new window.MutationObserver(records=>{
+      if(fonts&&records.some(r=>r.target===doc.body&&[...r.removedNodes].some(n=>n.id==='puppytype-scroll')))
+        fonts.checkRole();
+      scheduleHost();
+    });
+    hostObserver.disconnect();
+    // Follow host replacements without observing chat messages or their text.
+    const targets=new Set([doc.documentElement,doc.body]);
+    for(let n of [menu,settings,chat?.parentElement]){
+      while(n&&!targets.has(n)&&n!==chat){targets.add(n);n=n.parentElement;}
+    }
+    for(const n of targets)hostObserver.observe(n,{childList:true});
+    watched={menu,settings,chat,head:doc.head,body:doc.body,parents:[...targets]};
+  }
+  function lateMenu(event){
+    if(!menuEntry.isConnected||!settingsEntry.isConnected||event.target?.closest?.('#extensionsMenuButton,#extensions_settings_drawer'))scheduleHost();
+  }
+  function mountEntry(container,entry){
+    if(!container||entry.isConnected)return;
+    const copy=doc.getElementById(entry.id);
+    if(!copy)container.append(entry);
+    else if(isTT&&container.contains(copy))copy.replaceWith(entry);
+  }
   function mountEntries(){
     if(disposed||!menuEntry||!settingsEntry)return;
     const menu=doc.getElementById('extensionsMenu');
     const settings=doc.getElementById('extensions_settings2')||doc.getElementById('extensions_settings');
-    if(!menuStyle.isConnected)doc.head.append(menuStyle);
-    if(!menuEntry.isConnected&&menu&&!doc.getElementById(menuEntry.id))menu.append(menuEntry);
-    if(!settingsEntry.isConnected&&settings&&!doc.getElementById(settingsEntry.id))settings.append(settingsEntry);
+    if(!menuStyle.isConnected)doc.head?.append(menuStyle);
+    mountEntry(menu,menuEntry);
+    mountEntry(settings,settingsEntry);
+    if(isTT&&doc.body)watchHost(menu,settings);
   }
   async function start(){
     if(disposed)return;
@@ -3466,8 +3626,17 @@ function ruleCss(sel,r,root){
     }
     mountEntries();
     if(isTT){
-      window.addEventListener('pageshow',mountEntries);
-      if(!settingsEntry.isConnected||!menuEntry.isConnected)mountTimer=window.setTimeout(mountEntries,1200);
+      window.addEventListener('pageshow',checkHost);
+      doc.addEventListener('visibilitychange',checkHost);
+      doc.addEventListener('click',lateMenu,true);
+      const delays=[400,1200,3000,6000];
+      function retryMount(){
+        if(disposed)return;
+        checkHost();
+        if(delays.length&&(!settingsEntry.isConnected||!menuEntry.isConnected||!watched?.chat))
+          mountTimer=window.setTimeout(retryMount,delays.shift());
+      }
+      retryMount();
     }
   }
   function dispose(){
@@ -3475,11 +3644,15 @@ function ruleCss(sel,r,root){
     disposed=true;
     if(isTT){
       window.clearTimeout(mountTimer);
-      window.removeEventListener('pageshow',mountEntries);
+      window.clearTimeout(hostTimer);
+      hostObserver?.disconnect();watched=null;
+      window.removeEventListener('pageshow',checkHost);
+      doc.removeEventListener('visibilitychange',checkHost);
+      doc.removeEventListener('click',lateMenu,true);
     }
     settingsEntry?.remove();
-    prefs?.close();
     fonts?.dispose();typography?.destroy();
+    prefs?.close();
     dialog?.remove();
     menuEntry?.remove();
     menuStyle?.remove();
@@ -3487,6 +3660,7 @@ function ruleCss(sel,r,root){
     window.removeEventListener('pagehide',onHide);
   }
   function onHide(event){
+    fonts?.flushSizes();
     if(!event.persisted)dispose();
   }
   window.addEventListener('pagehide',onHide);

@@ -186,7 +186,11 @@ function puppyButton(doc,prefs,press){
   };
   doc.body.append(host);
   return {
-    configure(t){
+    configure(t,reattach){
+      if(reattach&&!host.isConnected&&doc.body){
+        const copy=doc.getElementById(host.id);
+        if(copy)copy.replaceWith(host);else doc.body.append(host);
+      }
       if(size===t.petSize&&fade===t.petFade&&dock===t.petDock)return;
       size=t.petSize;fade=t.petFade;dock=t.petDock;
       host.style.setProperty('--puppy-size',size+'px');
@@ -203,7 +207,7 @@ function puppyButton(doc,prefs,press){
 }
 
 // Only live DOM elements are decorated. No message or swipe data is changed.
-export function readingTools(doc,prefs){
+export function readingTools(doc,prefs,reattach=false){
   const win=doc.defaultView;
   let chat,config,active,mode,focusFrame=0,scrollFrame=0,button,last=0,carry=0,paused=true;
   let observed,mutations,focusKey='',picked;
@@ -360,7 +364,7 @@ export function readingTools(doc,prefs){
     if(!chat||!config.showPet){button?.remove();button=null;}
     else{
       button??=puppyButton(doc,prefs,press);
-      button.configure(t);
+      button.configure(t,reattach);
     }
     if(t.focus!==focusKey){detach();focusKey=t.focus;attach();bindClick();}
     label();schedule();
