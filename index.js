@@ -3618,24 +3618,22 @@ function ruleCss(sel,r,root){
     {
       settingsEntry=doc.createElement('div');
       settingsEntry.id='puppytype-settings';
-      const button=doc.createElement('button');
-      button.type='button';
-      button.className='menu_button menu_button_icon';
-      button.style.width='100%';
-      button.setAttribute('aria-haspopup','dialog');
-      const paw=doc.createElement('i');
-      paw.className='fa-solid fa-paw fa-fw';
-      paw.setAttribute('aria-hidden','true');
-      const text=doc.createElement('span');
-      text.textContent='嘎嘎字体 · PuppyType';
-      button.append(paw,text);
-      button.addEventListener('click',openPanel);
-      const toggle=doc.createElement('label');
-      toggle.style.cssText='display:flex;gap:8px;align-items:center;padding:4px';
-      powerBox=doc.createElement('input');powerBox.type='checkbox';powerBox.checked=enabled;
+      settingsEntry.className='extension_container';
+      settingsEntry.innerHTML=`
+        <div class="inline-drawer">
+          <div class="inline-drawer-toggle inline-drawer-header">
+            <b>嘎嘎字体</b>
+            <div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div>
+          </div>
+          <div class="inline-drawer-content">
+            <label class="checkbox_label"><input type="checkbox"><span>启用嘎嘎字体</span></label>
+            <button type="button" class="menu_button" aria-haspopup="dialog"><span>打开字体设置</span></button>
+          </div>
+        </div>`;
+      powerBox=settingsEntry.querySelector('input');
+      powerBox.checked=enabled;
       powerBox.onchange=()=>togglePlugin(powerBox.checked);
-      toggle.append(powerBox,'启用嘎嘎字体');
-      settingsEntry.append(button,toggle);
+      settingsEntry.querySelector('button').addEventListener('click',openPanel);
     }
     mountEntries();
     if(isTT){
