@@ -1539,6 +1539,7 @@ import {looks,makeLook,validBatch,nextBatch,autoIndex} from './word-packs.js';
       const entries=()=>[...builtins,...state.entries];
       panelUI=panel(ui,{enabled:true,toggle:togglePlugin,reset,history,tell,makeRule,set:setPlus,options:()=>plus,entries,hideGallery:()=>library?.close(),
         reader,inspect,darkPaper,cancelInspection:()=>inspection?.abort(),
+        quoteColors:()=>({mine:extras.userQOn,character:extras.charQOn,gradient:reading.gradient}),
         partLabels,partInfo,choosePart,
         scroll(){reader.update(plus.tools);if(reader.running())reader.resume();else reader.start();dialog.close();},
         speakerNames:()=>speakerNames(win.SillyTavern?.getContext?.()),
@@ -2942,6 +2943,9 @@ function sizeRules(root){
     const studioColors=()=>extra;
     // Shadows and strokes paint over the background clipped to the glyphs.
     const gradientFill='-webkit-text-fill-color:transparent !important;text-shadow:none !important;-webkit-text-stroke-width:0 !important;';
+    // Older WebViews may match neither value of forced-colors. Only suppress
+    // the gradient when forced colors are explicitly active.
+    const gradientMedia='@supports ((background-clip:text) or (-webkit-background-clip:text)){@media screen{@media not all and (forced-colors:active){';
     function gradientRules(selector,layers,tint,root){
     const r=readingPrefs;
     if(!r?.gradient)return '';
@@ -2960,13 +2964,13 @@ function sizeRules(root){
     const clips=['text',...layers.map(()=>'padding-box'),'padding-box'].join(',');
     // The last layer carries the optional quote tint behind the lettering.
     const background=tint===null
-      ? 'background-image:'+image+',none !important;'
+      ? 'background-image:'+image+',none !important;background-size:100% 100%,auto !important;background-position:left top !important;'
       : 'background:'+ [paint,...layers,tint].join(',')+' !important;';
-    return '@supports ((background-clip:text) or (-webkit-background-clip:text)){@media screen and (forced-colors:none){'
+    return gradientMedia
       +target+'{'+background+'-webkit-background-clip:'+clips+' !important;background-clip:'+clips+' !important}'
       +target+','+target+' '+text+exclude+colorFilter(root)+'{'+gradientFill+'}'
       +target+' :is(a,a *,pre,pre *,code,code *,button,button *,'+icons+'){-webkit-text-fill-color:currentColor !important}'
-      +'}}';
+      +'}}}';
 }
     function quoteRules(root){
   const d=decoration;
@@ -3083,10 +3087,10 @@ function decorate(d,selector,rule=null,root){
         if(!x[key+'Grad'])return;
         sel+=filter;
         const image=x[key+'Image']||'linear-gradient('+x[key+'Angle']+'deg,'+x[key+'From']+','+x[key+'To']+')';
-        result+='@supports ((background-clip:text) or (-webkit-background-clip:text)){@media screen and (forced-colors:none){';
+        result+=gradientMedia;
         add(sel,'background-image:'+image+' !important;-webkit-background-clip:text !important;background-clip:text !important;'+gradientFill);
         add(sel+' :where(span):not(:where(q *,blockquote *,.quote *,em *,strong *,b *,i *))'+text+protect+filter,gradientFill);
-        result+='}}';
+        result+='}}}';
       };
       if(x.tracking)add(rootText+','+para,'letter-spacing:'+x.tracking+'px !important');
       if(x.splitInset)add(rootText,'padding-left:'+x.insetLeft+'px !important;padding-right:'+x.insetRight+'px !important;box-sizing:border-box');

@@ -132,6 +132,30 @@ export function features(root,api,{section,node}){
     if(v&&!validArea(v)){api.tell('请填写一个类名或 ID，如 .my-card 或 #my-card');e.target.value=current().custom;return;}
     set('custom',v);
   };
+  const quoteNote=node('small');
+  quoteNote.id='pt-quote-gradient-note';
+  quoteNote.setAttribute('role','status');
+  root.getElementById('gaga-font-read-gradient-controls').before(quoteNote);
+  function gradientNotes(){
+    const {mine,character,gradient}=api.quoteColors();
+    const t=current(),settings=api.options();
+    const paused=[
+      t.low&&'轻量运行已暂停渐变，可在「设置 → 低性能设备模式」关闭。',
+      settings.reading&&settings.simple&&'阅读模式已暂停渐变，可在「排版」取消「暂停装饰、渐变和关键词」。'
+    ].filter(Boolean).join('');
+    const roles=[mine&&'「我的引用」',character&&'「角色引用」'].filter(Boolean).join('和');
+    const priority=roles?'「我和角色的字色」中的'+roles+'优先使用单色，取消勾选即可显示渐变。':'';
+    const multi=t.paints.quote.on?'当前使用「多色渐变编辑器」的引用配色，关闭该项可恢复双色渐变。':'';
+    const show=(el,msg)=>{
+      if(el.textContent!==msg)el.textContent=msg;
+      el.hidden=!msg;
+    };
+    show(quoteNote,gradient?(paused||priority+multi):'');
+    show(get('paint-note'),chosen().on?(paused||(pick.value==='quote'?priority:'')):'');
+  }
+  for(const id of ['gaga-font-read-gradient','gx-roles']){
+    root.getElementById(id).addEventListener('change',gradientNotes);
+  }
   function draw(){
     const t=current();
     for(const el of controls){
@@ -141,7 +165,7 @@ export function features(root,api,{section,node}){
     }
     for(const [el,i,j] of cells){el.checked=t.allow[i][j];el.disabled=!t.compat;}
     if(root.activeElement!==get('custom'))get('custom').value=t.custom;
-    dogPreview();scrollButtons();if(colors.open&&!colors.hidden)paint();
+    dogPreview();scrollButtons();if(colors.open&&!colors.hidden)paint();else gradientNotes();
   }
   let stop=0,drag=null;
   const pick=get('target'),track=get('track'),saved=get('saved');
@@ -177,10 +201,7 @@ export function features(root,api,{section,node}){
     const preview=get('preview');
     preview.toggleAttribute('data-dark',api.darkPaper(p.stops.map(s=>s.color)));
     preview.style.setProperty('--pt-preview-paint',gradient(p));
-    const note=get('paint-note'),settings=api.options();
-    note.textContent=!p.on?'':settings.tools.low?'低性能设备模式下，渐变只在这里预览。':
-      settings.reading&&settings.simple?'阅读模式已简化装饰，渐变只在这里预览。':'';
-    note.hidden=!note.textContent;
+    gradientNotes();
     get('use').checked=p.on;get('kind').value=p.radial?'radial':'linear';
     get('angle').parentElement.hidden=p.radial;get('angle').value=p.angle;get('angleval').textContent=p.angle+'°';
     get('color').value=p.stops[stop].color;get('pos').value=p.stops[stop].pos;get('posval').textContent=p.stops[stop].pos+'%';
