@@ -3602,6 +3602,17 @@ function ruleCss(sel,r,root){
     restart(enabled);
     menuStyle=doc.createElement('style');
     menuStyle.textContent=`dialog#gaga-font-dialog{position:fixed;inset:0;margin:auto;padding:0;width:min(490px, calc(100vw - 24px));height:fit-content;max-height:92vh;max-height:92dvh;max-width:calc(100vw - 24px);box-sizing:border-box;border:1px solid #bbc4b6;border-radius:19px;overflow:hidden;background:#fcfaf4;color:#202f29;box-shadow:0 16px 48px #1b2c2933;text-align:left}dialog#gaga-font-dialog::backdrop{background:rgba(17,31,27,.48)}dialog#gaga-font-dialog:not([open]){display:none}`;
+    menuStyle.textContent+=`
+      #puppytype-settings .inline-drawer-content > button.menu_button {
+        display:flex; align-items:center; justify-content:center;
+        box-sizing:border-box; width:100% !important; max-width:100% !important;
+        height:auto !important; min-height:2.5em; margin-inline:0;
+      }
+      #puppytype-settings .inline-drawer-content > button.menu_button,
+      #puppytype-settings .inline-drawer-content > button.menu_button > span {
+        writing-mode:horizontal-tb !important; white-space:nowrap !important;
+        text-align:center;
+      }`;
     doc.head.append(menuStyle);
     menuEntry=doc.createElement('div');
     menuEntry.className='list-group-item flex-container flexGap5';
