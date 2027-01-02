@@ -3,7 +3,7 @@ export function gallery(root,api){
   const selected=new Set();
   let page=0,seen=[],list=[],io,active=false,queryTimer,bulk=false,deleting=false;
   let previousView;
-  const summary=section.querySelector('summary'),title=summary.textContent;
+  const summary=section.querySelector('summary span'),title=summary.textContent;
   const msg=t=>get('lib-msg').textContent=t;
   const button=(text,label,fn)=>{
     const b=document.createElement('button');b.textContent=text;b.type='button';b.setAttribute('aria-label',label);b.onclick=fn;return b;

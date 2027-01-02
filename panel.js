@@ -20,17 +20,25 @@ export function panel(root,api){
   const style=node('style');
   style.textContent=`
   .sheet{--pt-a:var(--gx-accent,#23574a);--pt-l:var(--gx-rule,#d4dbcf);--pt-s:var(--gx-tile,#f0f3e9)}
-  .sheet header{padding:9px 14px}.sheet header h1{font-size:20px}.sheet header .brand{gap:5px}
-  .sheet .pt-power{margin-left:auto;margin-right:7px;min-height:32px;font-size:13px;border-radius:20px;padding:4px 11px;white-space:nowrap}
-  .sheet button[aria-pressed=true]{background:var(--pt-a);color:var(--gx-on,#fff);border-color:var(--pt-a)}
+  .sheet.pt-active{height:86vh;height:min(86dvh,780px)}
+  .sheet.pt-active main{flex:1}
+  .sheet header{padding:8px 12px 5px 16px;border:0;gap:6px}
+  .sheet header h1{font-size:19px}.sheet header .brand{gap:8px}
+  .sheet .puppy-painter{width:49px;height:38px}
+  .sheet .pt-power{margin-left:auto;min-height:30px;font-size:12px;border-radius:20px;padding:3px 11px;white-space:nowrap}
+  .sheet header .close{width:32px;height:36px;min-height:36px;font-size:23px;border:0;background:transparent;color:var(--pt-a)}
+  .sheet[data-panel] button[aria-pressed=true]{background:var(--pt-a);color:var(--gx-on,#fff);border-color:var(--pt-a)}
   .sheet button[aria-pressed=true] small{color:inherit}
-  .pt-tabs,.pt-tools{display:flex;gap:4px;padding:4px 14px;flex-shrink:0}
-  .pt-tabs{border-bottom:1px solid var(--pt-l);padding-bottom:8px}
-  .pt-tools{padding:6px 14px 2px}
-  .sheet .pt-tools button,.sheet .pt-tabs button{font-size:13px;min-height:32px;padding:4px 5px;flex:1;white-space:nowrap;background:transparent;border-color:transparent}
-  .sheet .pt-tools button{border-color:var(--pt-l)}
-  .sheet .pt-tabs [aria-current=true]{color:var(--pt-a);background:var(--pt-s);font-weight:bold}
-  .sheet .pt-tools [aria-pressed=true]{color:var(--gx-on,#fff);background:var(--pt-a)}
+  .pt-tabs,.pt-tools{display:flex;align-items:center;flex-shrink:0;gap:3px}
+  .pt-tabs{border-bottom:1px solid var(--pt-l);padding:0 12px}
+  .pt-tools{padding:6px 12px;border-top:1px solid var(--pt-l)}
+  .sheet .pt-tools button,.sheet .pt-tabs button{display:flex;align-items:center;justify-content:center;gap:5px;font-size:14px;min-width:0;min-height:39px;padding:4px 2px;flex:1;white-space:nowrap;background:transparent;border:0}
+  .sheet .pt-tools button{min-height:36px;font-size:13px;flex:auto}
+  .sheet .pt-tools #pt-focus{background:var(--pt-s);color:var(--pt-a);padding-inline:6px}
+  .sheet .pt-tabs button{position:relative;color:var(--gx-muted,#58685f)}
+  .sheet .pt-tabs [aria-current=true]{color:var(--pt-a);font-weight:bold}
+  .sheet .pt-tabs [aria-current=true]::after{content:"";position:absolute;bottom:-1px;width:2.35em;height:3px;border-radius:3px;background:currentColor}
+  .sheet .pt-tools #pt-focus[aria-pressed=true]{color:var(--gx-on,#fff);background:var(--pt-a)}
   .sheet .pt-note:not(:empty){padding:5px 16px;background:var(--pt-s);font-size:13px;max-height:56px;overflow:auto;flex-shrink:0}
   .pt-part-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}
   .sheet .pt-part-grid button{min-width:0;min-height:56px;padding:7px 3px;border-radius:11px;font-size:14px}
@@ -54,8 +62,6 @@ export function panel(root,api){
   .pt-card button{padding:4px;min-height:40px;font-size:20px}
   .pt-card button:first-of-type{text-align:left;padding:7px 11px}
   .pt-card span,.pt-card small{display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
-  .sheet .gx-pair.pt-quick{grid-template-columns:1.2fr 1fr 1fr;gap:5px}
-  .sheet .pt-quick button{padding:6px 2px;font-size:13px;min-height:39px}
   #pt-gallery.pt-bulk .pt-reset,#pt-gallery.pt-bulk #pt-manage,#pt-gallery.pt-bulk #pt-sample,#pt-gallery.pt-bulk #pt-filter{display:none}
   #pt-gallery.pt-bulk #pt-bulk-actions{position:sticky;top:0;z-index:1;padding:5px 0;background:var(--gx-paper,#fcfaf4);border-bottom:1px solid var(--pt-l)}
   #pt-gallery #pt-delete:enabled{background:#933f36;color:#fff7f3;border-color:#933f36}
@@ -100,21 +106,103 @@ export function panel(root,api){
   .sheet .pt-size-step{display:grid;align-items:center;grid-template-columns:36px minmax(0,1fr) 36px;gap:8px;grid-column:1/-1}
   .sheet .pt-size-step input[type=range]{grid-column:auto;min-width:0;width:100%;margin:0}
   .sheet .pt-size-step button{font:18px/1 system-ui;min-height:36px;padding:0;touch-action:manipulation}
-  .sheet main{overscroll-behavior:contain;min-height:0}.sheet .pt-rule option{color:inherit}
-  @media(max-width:365px){.sheet .puppy-painter{width:49px;height:40px}.sheet header h1{font-size:17px}.sheet .pt-tools,.sheet .pt-tabs{padding-inline:7px}.sheet .pt-tools button{font-size:12px}}
+  .sheet main{overscroll-behavior:contain;min-height:0;padding:14px 17px 18px;scroll-padding-top:8px}
+  .sheet .pt-rule option{color:inherit}
+  .sheet main>.proof{position:relative;isolation:isolate;overflow:hidden;background:#e9efe6;border-color:transparent;padding:12px 15px}
+  .sheet .proof .proof-top{align-items:center;gap:6px}
+  .sheet .proof .proof-top strong{margin-left:auto;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;max-width:58%}
+  .sheet .proof>p{font-size:clamp(24px,7.6vw,34px);margin:6px 0 7px;line-height:1.3}
+  .sheet .proof .glyphs{gap:0;padding-top:7px}
+  .sheet .proof .reading-sample{line-height:1.7}
+  .sheet .proof .reading-sample p+p{margin-top:2px}
+  .sheet .proof .pt-landscape{position:absolute;right:0;top:25px;width:44%;height:64px;pointer-events:none;z-index:-1;color:currentColor}
+  .sheet .proof[data-folded] .pt-landscape{display:none}
+  .sheet .proof .proof-top button{min-height:28px;width:30px;padding:0;margin:-5px -6px -5px 0;color:inherit;border:0;background:transparent;display:grid;place-items:center}
+  .sheet .proof[data-folded] button svg{transform:rotate(180deg)}
+  .sheet .settings{margin:14px 0 6px;grid-template-columns:minmax(0,1.6fr) minmax(112px,1fr);gap:9px}
+  .sheet #gaga-font-weight{padding-inline:5px}
+  .sheet :is(.settings,.inside) select{padding:7px 8px;text-overflow:ellipsis}
+  .sheet .status{font-size:12px;margin:5px 0 8px}
+  .sheet .gx-pair.pt-quick{grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+  .sheet .pt-quick button{min-height:34px;font-size:13px;padding:4px 1px}
+  .sheet .pt-group{margin:17px 0 6px;display:flex;align-items:center;gap:10px;font-size:12px;letter-spacing:.1em;color:var(--gx-muted,#617469)}
+  .sheet .pt-group::after{content:"";height:1px;flex:1;background:var(--pt-l)}
+  .sheet main>details{background:var(--gx-tile,#fffefb);border:1px solid var(--pt-l);border-radius:12px;margin:0 0 7px}
+  .sheet main>details>summary{min-height:46px;padding:10px 13px;gap:10px;border-radius:11px;font-size:15px;justify-content:flex-start}
+  .sheet main>details>summary::after{content:"";margin-left:auto;flex:none;width:7px;height:7px;border:solid currentColor;border-width:0 1.6px 1.6px 0;transform:translate(-3px,-2px) rotate(45deg);opacity:.7}
+  .sheet main>details[open]>summary::after{transform:translate(-3px,2px) rotate(225deg)}
+  .sheet main>details[open]>summary{color:var(--pt-a)}
+  .sheet main>details>.inside{gap:11px;padding:2px 12px 12px}
+  .sheet .pt-symbol{width:18px;height:18px;flex:none;display:block;color:var(--pt-a)}
+  .sheet .pt-tools .pt-symbol{width:16px;height:16px;color:inherit}
+  .sheet .pt-badge{font-size:12px;font-weight:400;color:var(--gx-muted,#5b7266);margin-left:auto;letter-spacing:0}
+  .sheet main>details>summary:has(.pt-badge)::after{margin-left:3px}
+  .sheet .pt-mix-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+  .sheet .pt-mix-grid label{margin:0 0 4px}
+  .sheet .pt-mix-proof{display:grid;gap:5px;padding:12px;font-size:16px;line-height:1.7;overflow-wrap:anywhere}
+  .sheet .pt-mix-proof q{quotes:"“" "”"}
+  .sheet .pt-mix-proof small{font-size:12px;color:inherit;opacity:.82}
+  .sheet[data-panel] :is(.pt-tabs button,.pt-tools button:not(#pt-focus),header .close,.proof-top button){background:transparent}
+  .sheet .pt-tools button{overflow-wrap:normal}
+  .sheet[data-large-ui] :is(.settings,.pt-mix-grid){grid-template-columns:minmax(0,1fr)}
+  .sheet[data-large-ui] .pt-tools .pt-symbol,.sheet[data-large-ui] .pt-badge{display:none}
+  .sheet[data-large-ui] .gx-pair.pt-quick{grid-template-columns:minmax(0,1fr)}
+  .sheet[data-large-ui] .pt-part-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .sheet[data-large-ui] .pt-tools button{flex:1 1 auto;white-space:normal;line-height:1.1}
+  .sheet[data-large-ui] header .brand{min-width:0}
+  .sheet[data-large-ui] header h1{letter-spacing:0}
+  @media(max-width:420px){
+    .sheet[data-large-ui] header .puppy-painter{display:none}
+    .sheet[data-large-ui] :is(header,.pt-tabs,.pt-tools){padding-inline:6px}
+    .sheet[data-large-ui] .pt-power{padding-inline:5px}
+    .sheet[data-large-ui] .pt-tools{display:grid;grid-template-columns:repeat(4,minmax(0,1fr))}
+    .sheet[data-large-ui] .pt-tools button{padding-inline:0;align-self:stretch}
+  }
+  .sheet #gx-mixNote:empty,.sheet #gx-notice:empty{display:none}
+  .sheet main>details .inside .pt-reset{margin-top:0;text-align:right}
+  .sheet .pt-tabs button:hover,.sheet .pt-tools button:not(:disabled):hover{background:var(--pt-s)}
+  @media(max-width:365px){.sheet header h1{font-size:17px}.sheet .pt-tools,.sheet .pt-tabs{padding-inline:7px}.sheet .pt-tools button{font-size:12px}.sheet .pt-tools .pt-symbol{display:none}.sheet main{padding:10px}.sheet main>details>.inside{padding-inline:9px}.sheet .pt-quick button{font-size:12px}.sheet .settings select{font-size:14px}}
   @media(max-height:520px){.sheet header{padding-block:1px}.sheet .puppy-painter{height:36px;width:46px}.sheet .pt-tabs{padding-block:1px}}
   `;
-  root.prepend(style);
+  root.append(style);
   if(!api.enabled){
     main.replaceChildren(node('div','<p>字体与美化已暂停，个人设置已保留。</p><button class="primary">重新启用嘎嘎字体</button>','pt-block'));
     main.querySelector('button').onclick=()=>api.toggle(true);
     return;
   }
-  const tools=node('div',button('undo','↶ 撤销')+button('redo','↷ 重做')+button('previous','上次搭配')+button('focus','阅读模式'),'pt-tools');
+  sheet.classList.add('pt-active');
+  const paths={
+    undo:'M9 5 3 11l6 6M4 11h10a6 6 0 0 1 6 6v2',
+    redo:'M15 5l6 6-6 6m5-6H10a6 6 0 0 0-6 6v2',
+    previous:'M3 5v6h6M4 10a8.5 8.5 0 1 1 1 7M12 7v5l3 2',
+    focus:'M12 6Q8 3 2 5v14q6-2 10 1 4-3 10-1V5q-6-2-10 1v14',
+    parts:'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',
+    mix:'M2 5h13M8 2v3M5 8q2 5 7 7M12 5Q11 13 3 17M12 21l5-13 5 13m-8-4h6',
+    gallery:'M4 4v16M9 4v16M14 5l4-1 4 15-4 1z',
+    imports:'M12 15V3m-5 5 5-5 5 5M3 14v6h18v-6',
+    compare:'M3 19 8 5l5 14m-8-5h6m4-3q6-3 6 2v6m0-5c-9-1-7 8 0 4',
+    type:'M3 5h12m-6 0v14m-4 0h8m6-14v14m-2-12 2-2 2 2m-4 10 2 2 2-2',
+    eye:'M2 12q10-16 20 0-10 16-20 0M15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0',
+    scroll:'M5 4h14M5 9h14M5 14h7m5-1v8l-3-3m3 3 3-3',
+    color:'M12 3C6 3 2 7 2 12c0 6 5 9 9 9 5 0-1-6 5-6 8 0 7-12-4-12ZM7 12h.7M10 8h.7M15 8h.7',
+    quotes:'M4 6h6v7l-4 5H4l3-6H4zM14 6h6v7l-4 5h-2l3-6h-3z',
+    wrap:'M8 4H4v16h4M16 4h4v16h-4M9 12h6',
+    paint:'M4 4h16v16H4zM8 8v8m4-9v10m4-12v14',
+    user:'M16 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0M4 21a8 6 0 0 1 16 0',
+    star:'M10 3q1 8 8 9-7 1-8 9-1-8-8-9 7-1 8-9m9-1v6m-3-3h6',
+    tune:'M3 7h3m4 0h11M3 17h11m4 0h3M10 7a2 2 0 1 1-4 0 2 2 0 1 1 4 0M18 17a2 2 0 1 1-4 0 2 2 0 1 1 4 0',
+    backup:'M5 9v12h14V9M3 3h18v6H3zM9 13h6',
+    health:'M2 12h5l3-8 4 16 3-8h5',up:'m6 15 6-6 6 6'
+  };
+  const icon=k=>`<svg class="pt-symbol" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="${paths[k]}"/></svg>`;
+  const tools=node('div','','pt-tools');
+  for(const [key,title] of [['undo','撤销'],['redo','重做'],['previous','上次搭配'],['focus','阅读模式']])
+    tools.insertAdjacentHTML('beforeend',button(key,icon(key)+title));
   const nav=node('nav','','pt-tabs'),feedback=node('div','','pt-note');
   feedback.setAttribute('role','status');feedback.id='pt-feedback';
-  head.after(tools,nav,feedback);
-  const gallery=section('gallery','字样库 · 搜索与分组',`
+  head.after(nav,feedback);
+  main.after(tools);
+  const gallery=section('gallery','字体库与分组',`
     <div class="pt-line"><input id="pt-search" placeholder="搜索字体" aria-label="搜索字体"><select id="pt-filter" aria-label="字体分类"></select></div>
     <input id="pt-sample" placeholder="山月照归人 Aa 123" maxlength="100" aria-label="自定义试读">
     <div class="pt-line">${button('all','全选结果')}${button('none','取消全选')}<small id="pt-selected"></small></div>
@@ -223,7 +311,7 @@ export function panel(root,api){
     <label><span id="pt-part-title"></span><select id="pt-part-font"></select></label>
     <div id="pt-part-sample"></div>
     <small role="status" id="pt-part-note"></small>
-    <small>选中区域后指定字体。用户和角色消息可覆盖普通正文，引用与「美化」中的设置同步。正则美化兼容中心仍可限制覆盖。</small>`);
+    <small>引用字体与「美化」同步。英文、韩文和数字可在「语言混排」中单独配字。</small>`);
   const partGrid=parts.querySelector('.pt-part-grid'),partSelect=parts.querySelector('select');
   const partButtons=new Map();
   let selectedPart='partBody',optionSource;
@@ -252,39 +340,92 @@ export function panel(root,api){
     partSelect.options[0].textContent=inheritPart(selectedPart);
     partSelect.value=info.id;
     const sample=$('part-sample');
-    sample.textContent=({quote:'“月亮跟着我们走。”',partName:'小满 · 星野',partMeta:'#12 · 21:36 · 268 t',partStatus:'晴天 · 亲密度 88',partInput:'想和你说点什么…'})[selectedPart]||'月光落在窗台上 · Aa';
+    sample.textContent=({quote:'“晚安，Good night · 잘 자요”',partName:'小满 · 星野',partMeta:'#12 · 21:36 · 268 t',partStatus:'晴天 · 亲密度 88',partInput:'想和你说点什么…'})[selectedPart]||'月光落在窗台上 · Aa';
     sample.style.fontStyle=selectedPart==='partItalic'?'italic':'normal';
     sample.style.setProperty('font-weight',selectedPart==='partBold'?'700':'400','important');
-    if(info.family)sample.style.setProperty('font-family','"'+info.family+'", sans-serif','important');
+    if(info.family)sample.style.setProperty('font-family',info.family,'important');
     else sample.style.removeProperty('font-family');
     $('part-note').textContent=info.message||'';
   }
   parts.ontoggle=drawParts;
   partSelect.onchange=()=>api.choosePart(selectedPart,partSelect.value);
-  const groups=[
-    ['字体',[parts,gallery,imports,more.diagnostics,mix,compare,warm]],
-    ['排版',[type,more.focus,more.scroll,focus]],
-    ['美化',[color,wrap,quotes,more.colors,names,words,roles,effects]],
-    ['预设',[presets,automatic]],
-    ['设置',[more.compat,more.low,appearance,backup]]
-  ];
   const proof=main.querySelector('.proof');
+  const glyphs=proof.querySelector('.glyphs');
+  const fold=node('button',icon('up'));
+  fold.type='button';fold.setAttribute('aria-expanded','true');fold.setAttribute('aria-label','收起字样预览');
+  proof.querySelector('.proof-top').append(fold);
+  fold.onclick=()=>{
+    const collapsed=proof.toggleAttribute('data-folded');
+    glyphs.hidden=proof.querySelector(':scope > p').hidden=collapsed;
+    fold.setAttribute('aria-expanded',String(!collapsed));
+    fold.setAttribute('aria-label',collapsed?'展开字样预览':'收起字样预览');
+  };
+  proof.insertAdjacentHTML('afterbegin',`<svg class="pt-landscape" viewBox="0 0 160 70" preserveAspectRatio="xMaxYMid meet" aria-hidden="true">
+    <circle cx="112" cy="23" r="13" fill="#dfaa59" opacity=".55"/>
+    <path fill="currentColor" opacity=".09" d="M2 65Q24 64 56 39L67 44 86 32 116 48 160 16V66Z"/>
+    <path fill="currentColor" opacity=".12" d="M37 66 82 47Q90 43 101 51L131 30 160 45V66Z"/>
+    <path d="M72 24q4 0 6 3 2-5 6-5m-23 9q3 0 5 2 1-3 5-3" stroke="currentColor" fill="none" stroke-linecap="round" opacity=".5"/>
+  </svg>`);
+  const mixGrid=node('div','','pt-mix-grid');
+  const mixFields=['zh','en','ko','num'].map(k=>root.getElementById('gx-'+k));
+  mixGrid.append(...mixFields.map(el=>el.parentElement));
+  const mixed=node('div',`<small>引用试读</small><div class="reading-sample sample-body"><q class="sample-quote">晚安，Good night. 잘 자요 23:00</q></div>`,'example pt-mix-proof');
+  mix.querySelector('.inside').prepend(mixGrid,mixed,node('small','英文、韩文和数字优先使用这里的字体。中文优先使用引用或分区字体。'));
+  const priority=section('priority','正则字体优先',`${row('保留正则组件的字体','regexFirst')}
+    <small>状态栏等组件可沿用自己的字体，未指定字体的文字仍跟随正文。</small>`);
+  const group=(title,...items)=>[node('div',title,'pt-group'),...items];
+  const groups=[
+    ['字体',[...group('字体搭配',parts,mix),...group('字体管理',gallery,imports,compare)]],
+    ['排版',[...group('文字排版',type),...group('阅读辅助',focus,more.focus,more.scroll)]],
+    ['美化',[...group('颜色与渐变',color,roles,more.colors,effects),...group('引用与标记',quotes,wrap,words,names)]],
+    ['预设',group('个人搭配',presets,automatic)],
+    ['设置',[...group('面板与性能',appearance,more.low,warm),...group('兼容与修复',priority,more.compat,more.diagnostics),...group('数据管理',backup)]]
+  ];
+  const headings=new Map([
+    [parts,['parts']],[mix,['mix','语言混排']],[gallery,['gallery']],[imports,['imports','导入字体 · 文件、链接或 ZIP']],[compare,['compare']],
+    [type,['type']],[focus,['focus']],[more.focus,['eye']],[more.scroll,['scroll']],
+    [color,['color']],[roles,['user']],[more.colors,['paint']],[effects,['star']],
+    [quotes,['quotes']],[wrap,['wrap']],[words,['star']],[names,['user']],
+    [presets,['gallery']],[automatic,['previous']],[backup,['backup']],
+    [appearance,['color']],[more.low,['health']],[warm,['imports']],[priority,['type']],[more.compat,['tune']],[more.diagnostics,['health']]
+  ]);
+  for(const [item,[symbol,title]] of headings){
+    const summary=item.querySelector('summary');
+    if(title)summary.textContent=title;
+    const label=node('span');
+    label.textContent=summary.textContent;
+    summary.replaceChildren(label);
+    summary.insertAdjacentHTML('afterbegin',icon(symbol));
+  }
+  const partBadge=node('span','','pt-badge'),mixBadge=node('span','','pt-badge');
+  parts.querySelector('summary').append(partBadge);
+  mix.querySelector('summary').append(mixBadge);
+  function drawMix(){
+    const n=mixFields.filter(el=>el.value).length;
+    const count=api.partCount();
+    mixBadge.textContent=n?n+' 项':'中文 / En / 한 / 123';
+    partBadge.textContent=count?count+' / 12':'12 个区域';
+    if(parts.open&&!parts.hidden)drawParts();
+  }
+  drawMix();
   const quick=root.getElementById('gx-compareNow').parentElement;
   quick.classList.add('pt-quick');
   quick.insertAdjacentHTML('beforeend',button('bulk','批量删除'));
-  const priority=node('div',`${row('正则字体优先','regexFirst')}
-    <small>保留正文内状态栏等组件自带的字体。未指定字体的文字仍跟随正文。</small>`,'pt-priority');
-  main.querySelector('.settings').after(priority);
   const controls=[...main.children].filter(e=>e!==proof&&e.tagName!=='DETAILS');
   for(const [,nodes] of groups)main.append(...nodes);
+  const positions=[];
+  let selectedTab=-1;
   function tab(i){
+    if(selectedTab>=0)positions[selectedTab]=main.scrollTop;
+    const same=selectedTab===i;
+    selectedTab=i;
     groups.forEach(([,nodes],k)=>{for(const n of nodes)n.hidden=k!==i;nav.children[k].setAttribute('aria-current',String(k===i));});
     controls.forEach(el=>{if(!el.dataset.ptWas)el.dataset.ptWas=el.style.display||'default';el.style.display=i===0?'':'none';});
     proof.hidden=i>2;
     if(i!==0){gallery.open=false;compare.open=false;api.hideGallery();}
     preview();
-    if(i>0&&i<4&&!groups[i][1].some(n=>n.open))groups[i][1][0].open=true;
-    main.scrollTop=0;more.monitor();drawParts();
+    if(i===3&&positions[i]===undefined)presets.open=true;
+    main.scrollTop=same?0:positions[i]||0;more.monitor();drawMix();
   }
   groups.forEach(([name],i)=>{const el=node('button',name);el.type='button';el.onclick=()=>tab(i);nav.append(el);});
   root.getElementById('gx-compareNow').addEventListener('click',()=>{compare.open=true;});
@@ -330,7 +471,7 @@ export function panel(root,api){
   }
   function draw(){
     more.draw();
-    drawParts();
+    drawMix();
     const v=api.options();
     wrapRows.forEach((render,i)=>render(v.wrapColors[i],v.wrapSigns));
     for(const [key,value] of Object.entries(v)){
@@ -602,7 +743,7 @@ export function panel(root,api){
   $('add').onclick=()=>addRule(false);
   $('adopt').onclick=()=>addRule(true);
   draw();rules();tab(0);
-  return {draw,rules,tab,preview,drawParts,monitor:more.monitor,dispose:more.dispose};
+  return {draw,rules,tab,preview,drawParts,drawMix,monitor:more.monitor,dispose:more.dispose};
 
 
 }
